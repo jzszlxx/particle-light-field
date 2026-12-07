@@ -1,0 +1,1842 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>交互式粒子光场 · Particle Light Field</title>
+<style>
+  :root{
+    --accent:#ffa84a;
+    --ink:#e9edf7;
+    --muted:#8994ac;
+    --glass:rgba(9,13,23,.60);
+    --line:rgba(255,255,255,.10);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05060c}
+  body{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Microsoft YaHei",monospace;
+       color:var(--ink);-webkit-font-smoothing:antialiased}
+  #c{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+  .ui{position:fixed;z-index:2;user-select:none}
+  .glass{background:var(--glass);border:1px solid var(--line);border-radius:12px;
+         backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+         box-shadow:0 8px 32px rgba(0,0,0,.38)}
+
+  /* 左上角：保持单行提示 */
+  #hint{top:18px;left:20px;white-space:nowrap;font-size:12px;letter-spacing:.03em;
+        color:var(--muted);text-shadow:0 1px 8px #000;pointer-events:none}
+  #hint b{color:var(--ink);font-weight:600}
+  #hint i{font-style:normal;color:var(--accent);transition:color .8s}
+  #hint .ttl{color:var(--ink);font-weight:700;letter-spacing:.18em;margin-right:10px}
+
+  /* 右上角面板 */
+  #panel{top:16px;right:18px;width:224px;padding:12px 13px 11px;font-size:12px;pointer-events:auto;
+         max-height:calc(100vh - 32px);overflow-y:auto;scrollbar-width:thin;
+         scrollbar-color:rgba(255,255,255,.22) transparent}
+  #panel::-webkit-scrollbar{width:5px}
+  #panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:5px}
+  .row{display:flex;justify-content:space-between;align-items:baseline;gap:14px;line-height:1.8}
+  .row span{color:var(--muted);letter-spacing:.08em}
+  .row b{font-variant-numeric:tabular-nums;font-weight:600;color:var(--accent);transition:color .8s}
+  .row b.big{font-size:17px;letter-spacing:.01em}
+  .sep{height:1px;background:var(--line);margin:8px 0}
+
+  .picker{display:flex;align-items:center;gap:5px;margin:3px 0}
+  .picker .lbl{color:var(--muted);font-size:11px;letter-spacing:.06em;width:30px;flex:none}
+  .picker .val{flex:1;text-align:center;font-size:11.5px;color:var(--ink);
+               white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .arw{flex:none;width:19px;height:19px;line-height:16px;padding:0;border-radius:5px;
+       border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--muted);
+       font-size:14px;cursor:pointer;transition:all .18s;font-family:inherit}
+  .arw:hover{color:#fff;border-color:var(--accent);background:rgba(255,255,255,.12)}
+  .tgl{flex:1;padding:2px 6px;border-radius:5px;border:1px solid var(--line);
+       background:rgba(255,255,255,.05);color:var(--ink);font:inherit;font-size:10.5px;
+       letter-spacing:.04em;cursor:pointer;transition:all .18s}
+  .tgl:hover{border-color:var(--accent);background:rgba(255,255,255,.12)}
+  .tgl.off{color:var(--muted)}
+
+  .slider-wrap{display:flex;flex-direction:column;gap:6px;margin:7px 0 0}
+  .slider-wrap label{display:flex;justify-content:space-between;color:var(--muted);
+                     font-size:10.5px;letter-spacing:.04em}
+  .slider-wrap label em{font-style:normal;color:var(--ink);font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:4px;
+    background:linear-gradient(90deg,var(--accent) 0%,var(--accent) var(--fill,44%),
+               rgba(255,255,255,.14) var(--fill,44%));outline:none;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;
+    border-radius:50%;background:#fff;border:2px solid var(--accent);
+    box-shadow:0 0 9px var(--accent);cursor:pointer}
+  input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;
+    border:2px solid var(--accent);box-shadow:0 0 9px var(--accent);cursor:pointer}
+  #state{margin-top:9px;font-size:10.5px;color:var(--muted);min-height:14px;letter-spacing:.04em}
+  #state.on{color:#ffcf70}
+
+  /* 音乐：上传 / 频谱 / 进度 */
+  #eq{display:block;width:100%;height:26px;margin:5px 0 2px;opacity:.92}
+  #panel .mrow{font-size:10px;line-height:1.5}
+  #musicName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160px}
+  .prog{height:4px;margin:4px 0 3px;border-radius:3px;cursor:pointer;
+        background:rgba(255,255,255,.13);overflow:hidden}
+  .prog > div{height:100%;width:0;background:var(--accent);border-radius:3px;
+              transition:width .08s linear}
+
+  /* 底部短提示 */
+  #toast{left:50%;bottom:30px;transform:translate(-50%,10px);padding:9px 18px;
+         font-size:12px;letter-spacing:.05em;opacity:0;pointer-events:none;
+         transition:opacity .28s,transform .28s}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  /* H 键帮助浮层 */
+  #help{left:50%;top:50%;width:min(620px,calc(100vw - 40px));padding:20px 24px;
+        max-height:calc(100vh - 60px);overflow-y:auto;scrollbar-width:thin;
+        transform:translate(-50%,-48%) scale(.97);opacity:0;pointer-events:none;
+        transition:opacity .25s,transform .25s;font-size:12px;line-height:1.75}
+  #help.show{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto}
+  #help h3{margin:0 0 12px;font-size:14px;letter-spacing:.12em;color:var(--accent)}
+  #help .hgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  #help h4{margin:0 0 5px;font-size:11px;color:var(--muted);letter-spacing:.1em;font-weight:600}
+  #help p{margin:0 0 9px;color:var(--muted);font-size:11px;line-height:1.85;word-break:break-all}
+  #formList{max-height:118px;overflow-y:auto;overscroll-behavior:contain;
+            scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent}
+  #formList::-webkit-scrollbar{width:5px}
+  #formList::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:5px}
+  #help kbd{display:inline-block;min-width:18px;text-align:center;padding:0 4px;margin-right:2px;
+            border:1px solid var(--line);border-radius:4px;color:var(--ink);
+            background:rgba(255,255,255,.06);font:inherit;font-size:10px}
+  #help .close{text-align:right;margin-top:6px;color:var(--muted);font-size:10.5px}
+
+  @media (max-width:760px){
+    #hint{font-size:10px;left:12px;top:12px;max-width:calc(100vw - 24px);
+          overflow:hidden;text-overflow:ellipsis}
+    #panel{top:34px;right:12px;width:186px;padding:9px;max-height:calc(100vh - 46px)}
+    #help .hgrid{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hint" class="ui">
+  <span class="ttl">粒子光场</span>移动 <b>吸引</b> · 按住 <b>排斥</b> · 点击 <b>冲击波</b> ·
+  <i>F</i> 形态 · <i>G</i> 形状 · <i>Q</i> 清晰 · <i>L</i> 流光 · <i>A</i> 巡演 · <i>M</i> 跟随 · <i>D</i> DNA · <i>Y</i> 银河 · <i>V</i> 音效 · <i>B</i> 氛围 · <i>U</i> 音乐 · <i>N</i> 播放 · <i>空格</i> 换色 · <i>R</i>/<i>P</i>/<i>S</i> · <i>H</i> 帮助
+</div>
+
+<div id="panel" class="ui glass">
+  <div class="row"><span>FPS</span><b class="big" id="fps">--</b></div>
+  <div class="row"><span>粒子数</span><b class="big" id="count">1500</b></div>
+  <div class="sep"></div>
+  <div class="picker">
+    <span class="lbl">形态</span>
+    <button class="arw" id="formPrev" tabindex="-1">‹</button>
+    <span class="val" id="formName">自由流场</span>
+    <button class="arw" id="formNext" tabindex="-1">›</button>
+  </div>
+  <div class="picker">
+    <span class="lbl">形状</span>
+    <button class="arw" id="shapePrev" tabindex="-1">‹</button>
+    <span class="val" id="shapeName">光点</span>
+    <button class="arw" id="shapeNext" tabindex="-1">›</button>
+  </div>
+  <div class="picker">
+    <span class="lbl">鼠标</span>
+    <button class="tgl" id="followBtn" tabindex="-1">跟随形态 · 开</button>
+  </div>
+  <div class="picker">
+    <span class="lbl">音效</span>
+    <button class="tgl" id="sndBtn" tabindex="-1">音效 · 开</button>
+    <button class="tgl" id="ambBtn" tabindex="-1">氛围 · 关</button>
+  </div>
+  <div class="picker">
+    <span class="lbl">音乐</span>
+    <button class="tgl" id="musicOpen" tabindex="-1">＋ 上传</button>
+    <button class="tgl off" id="musicPlay" tabindex="-1">▶ 播放</button>
+    <button class="arw" id="musicDel" tabindex="-1" title="移除音乐">×</button>
+  </div>
+  <canvas id="eq" width="200" height="26" aria-label="音乐频谱"></canvas>
+  <div class="row mrow"><span id="musicName">未加载 · 可拖入音频文件</span></div>
+  <div class="prog" id="musicProg" title="点击跳转播放位置"><div id="musicBar"></div></div>
+  <div class="row mrow"><span id="musicTime">0:00 / 0:00</span><b id="musicBpm">--</b></div>
+  <input id="musicFile" type="file" accept="audio/*" style="display:none">
+  <div class="row"><span>配色</span><b id="palName">—</b></div>
+  <div class="row"><span>SEED</span><b id="seedVal">—</b></div>
+  <div class="sep"></div>
+  <div class="slider-wrap">
+    <label>粒子数量 <em id="sliderVal">1500</em></label>
+    <input id="slider" type="range" min="200" max="3000" step="50" value="1500" aria-label="粒子数量">
+  </div>
+  <div class="slider-wrap">
+    <label>聚拢强度 <em id="forceVal">1.00</em></label>
+    <input id="forceSlider" type="range" min="0.2" max="2.2" step="0.05" value="1" aria-label="聚拢强度">
+  </div>
+  <div class="slider-wrap">
+    <label>流动速度 <em id="flowVal">1.00</em></label>
+    <input id="flowSlider" type="range" min="0" max="3" step="0.05" value="1" aria-label="流动速度">
+  </div>
+  <div class="slider-wrap">
+    <label>阻尼 <em id="dampVal">1.00</em></label>
+    <input id="dampSlider" type="range" min="0.3" max="2.4" step="0.05" value="1" aria-label="阻尼">
+  </div>
+  <div class="slider-wrap">
+    <label>惯性 <em id="inertiaVal">1.00</em></label>
+    <input id="inertiaSlider" type="range" min="0.3" max="3" step="0.05" value="1" aria-label="惯性">
+  </div>
+  <div class="slider-wrap">
+    <label>字号差异 <em id="sizeVal">1.00</em></label>
+    <input id="sizeSlider" type="range" min="0" max="1.5" step="0.05" value="1" aria-label="字号差异">
+  </div>
+  <div class="slider-wrap">
+    <label>清晰度 <em id="clarityVal">1.00</em></label>
+    <input id="claritySlider" type="range" min="0" max="1.5" step="0.05" value="1" aria-label="清晰度">
+  </div>
+  <div class="slider-wrap">
+    <label>音量 <em id="volVal">0.55</em></label>
+    <input id="volSlider" type="range" min="0" max="1" step="0.01" value="0.55" aria-label="音量">
+  </div>
+  <div class="slider-wrap">
+    <label>节奏强度 <em id="reactVal">1.00</em></label>
+    <input id="reactSlider" type="range" min="0" max="2" step="0.05" value="1" aria-label="节奏强度">
+  </div>
+  <div class="slider-wrap">
+    <label>节奏流光 <em id="trailVal">1.20</em></label>
+    <input id="trailSlider" type="range" min="0" max="2" step="0.05" value="1.2" aria-label="节奏流光">
+  </div>
+  <div class="slider-wrap">
+    <label>音乐音量 <em id="mvolVal">0.80</em></label>
+    <input id="mvolSlider" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="音乐音量">
+  </div>
+  <div id="state">● 运行中</div>
+</div>
+
+<div id="toast" class="ui glass"></div>
+
+<div id="help" class="ui glass">
+  <h3>操作 / 预设一览</h3>
+  <div class="hgrid">
+    <div>
+      <h4>鼠标 & 键盘</h4>
+      <p><kbd>移动</kbd>吸引 · <kbd>按住</kbd>排斥 · <kbd>点击</kbd>冲击波<br>
+         <kbd>空格</kbd>切换配色（3 套平滑过渡）<br>
+         <kbd>F</kbd>/<kbd>⇧F</kbd> 上/下一形态 · <kbd>1</kbd>…<kbd>9</kbd><kbd>0</kbd> 直选 1–10<br>
+         <kbd>⇧</kbd>+数字 直选 11–20 · <kbd>D</kbd>DNA · <kbd>Y</kbd>银河<br>
+         <kbd>G</kbd>切换粒子形状 · <kbd>Q</kbd>清晰度三档循环 · <kbd>L</kbd>节奏流光开关<br>
+         <kbd>A</kbd>自动巡演开关<br>
+         <kbd>M</kbd>形态跟随鼠标开关 · <kbd>V</kbd>音效 · <kbd>B</kbd>氛围<br>
+         <kbd>U</kbd>上传音乐 · <kbd>N</kbd>音乐播放/暂停<br>
+         <kbd>R</kbd>重置 · <kbd>P</kbd>暂停 · <kbd>S</kbd>保存 PNG · <kbd>H</kbd>本页</p>
+      <h4>形态（21 套 · 可滚动）</h4>
+      <p id="formList"></p>
+      <h4>函数 / 数列 / 星河</h4>
+      <p>正弦曲线、余弦曲线、正余弦叠加为多条平行波带；斐波那契螺旋按每转 90° 放大 φ 倍，
+         黄金角花盘以 137.507° 排布，斐波那契方块的边长由 1 1 2 3 5 8 13 21 自动生长；
+         DNA 双螺旋含双链 + 碱基横档与前后景深，银河旋臂含核球、四条旋臂与星晕，整体缓慢旋转。</p>
+      <h4>音效（Web Audio 实时合成）</h4>
+      <p>没有任何音频文件或外部资源：全部用振荡器 + 白噪声缓冲 + 滤波包络在浏览器里合成。
+         冲击波是低频下扫 + 带通 whoosh；形态/配色/形状分别是五声音阶拨弦、三音柔和 pad、短促木击；
+         重置为上行琶音，暂停、跟随、巡演、保存各有提示音。<br>
+         浏览器禁止自动播放，所以<b>首次点击或按键</b>才会解锁并响一声启动音；<kbd>V</kbd> 静音开关，
+         <kbd>B</kbd> 氛围开关（4 个轻微失谐振荡器构成的低频底噪，音量与滤波随粒子平均速度缓慢起伏），
+         音量用滑杆调。氛围默认关，音效默认开但未解锁前静默。</p>
+      <h4>上传音乐 / 节奏驱动</h4>
+      <p>点面板「＋ 上传」或按 <kbd>U</kbd> 选本地音频，也可以把音频文件<b>直接拖进窗口</b>；
+         文件只在本机用 <code>blob:</code> URL 播放，不上传、不联网、不写入磁盘。
+         <kbd>N</kbd> 播放/暂停，<kbd>×</kbd> 移除，点进度条跳转，默认循环；「音乐音量」独立，
+         <kbd>V</kbd> 只管合成音效，<kbd>P</kbd> 只暂停画面（音乐继续）。<br>
+         频谱经 FFT 分成 24 段显示：<b>低频</b>驱动形态呼吸与整体胀大，
+         <b>中频</b>加快流场，<b>高频</b>让粒子抖动并偏暖，
+         <b>鼓点</b>触发一次轻量冲击波 + 拖尾变长 + 尺寸脉冲；BPM 由节拍间隔估算。
+         「节奏强度」0 = 关闭联动，2 = 加倍；未加载音乐时所有联动为 0，画面与 v2.4 完全一致。</p>
+      <h4>节奏流光（光迹跟着音乐走）</h4>
+      <p>新增「节奏流光」滑杆（0–2，默认 1.20）与 <kbd>L</kbd> 开关。上传音乐后才生效，
+         不播放时零开销、画面不变。<br>
+         <b>① 速度光迹</b>：每个粒子沿自身速度反方向拉出一条光迹，长度、亮度、线宽由
+         <b>低频 + 中频 + 鼓点</b>共同驱动；鼓点瞬间可拉长 3–4 倍并爆亮，高频让光迹偏暖。
+         所有线段合成一个 path 一次描边，性能开销很小。<br>
+         <b>② 拖尾呼吸</b>：低频与鼓点让背景重绘变淡，光迹残留更久，形成成片流动的光带；
+         安静段落自动收回。<br>
+         <b>③ 「流光」形状</b>：该档粒子改为水平光迹精灵，运行时按粒子速度方向旋转，
+         并按节拍把尾迹沿运动方向拉长，鼓点时像被甩出去一样。<br>
+         想只看节拍甩尾：把「节奏强度」调到 1.5、「节奏流光」调到 1.8，形状按 <kbd>G</kbd> 切到「流光」，
+         再按 <kbd>Y</kbd> 开银河。</p>
+    </div>
+    <div>
+      <h4>粒子形状（9 档）</h4>
+      <p id="shapeList"></p>
+      <p>「汉字」档每个粒子按 seed 固定分得一个字，共 16 字循环：<br>
+         光 场 星 河 觉 醒 能 量 心 静 远 道 山 水 云 月。<br>
+         字模用系统字体预渲染成精灵（无外部字体文件），仍走发光叠加。<br>
+         每个字另按 seed 分得一个字号（约 0.4×–2.3×，小字多、大字少），因此汉字形态天然有大有小；
+         「字号差异」滑杆可调 0（全部等大）→ 1（默认）→ 1.5（更夸张）。</p>
+      <h4>清晰度（让汉字 / 气泡真正看清）</h4>
+      <p>默认 1.00，<kbd>Q</kbd> 在 0 / 1.00 / 1.50 三档循环。设为 0 即回到纯发光光场（v2.5 观感）。<br>
+         光场原本全部用 <code>lighter</code> 加法叠加，透明内部（气泡空腔、眼睛瞳孔、汉字笔画间隙）
+         会被邻近粒子「加亮」填满，暗部不存在；再加上默认只有 5–20px 的绘制尺寸和拖尾，细节必然糊成一团。<br>
+         <b>清晰度 &gt; 0 时</b>，除「光点」外的细节形状改走独立 <code>source-over</code> 通道：
+         每个精灵先铺一层深色渐变底片压暗局部（空腔、笔画间隙真的变暗），亮形改为实心高亮笔画并加粗描边；
+         同时放大尺寸（汉字设最小 28px、其他 20px）、缩短拖尾、自动稀释绘制密度（1500 → 约 900）
+         避免大粒子互相盖住。物理仍全量计算，seed 复现性不变；「光点」形状始终维持原叠加光场。</p>
+      <h4>阻尼 / 惯性滑杆</h4>
+      <p><b>阻尼</b>（0.3–2.4）同时作用于形态中心弹簧与粒子速度阻尼：调小 → 滑行更久、会来回摆动；调大 → 速度被迅速吃掉，不摆动也不滑行（过阻尼时回中反而变粘滞、更慢）。<br>
+         <b>惯性</b>（0.3–3.0）等价于系统质量：调大 → 抓取变沉、松手滑得更远、回中明显变慢（实测 3.0 时松手 1 秒后仍留住 93% 偏移，默认 1.0 为 62%），粒子聚拢也变缓；调小 → 跟手利落。<br>
+         两者对粒子按 sqrt 温和联动并保持接近临界阻尼，不会发散。默认均为 1.00，此时行为与 v2.2 完全一致。</p>
+      <h4>形态惯性 / 缓慢回中</h4>
+      <p>形态中心是带速度与阻尼的二阶弹簧：移动鼠标牵引、按住抓住拖拽（可过冲），松手后保留惯性继续滑行，再由弱弹簧缓慢回中并停在中心；再次移动鼠标才恢复跟随。按 <kbd>M</kbd> 关闭跟随后形态锁定中心，但仍可拖拽，松手同样带惯性回中。鼠标附近的目标点还会被吸引成凸起 / 按住拨开成凹洞。状态行显示「跟随 / 回中 / 停驻 / 锁定」。</p>
+      <h4>面板滑杆</h4>
+      <p>粒子数量 / 聚拢强度 / 流动速度（0 = 静止成形）/ 阻尼 / 惯性 / 字号差异 / 清晰度 /
+         音量（合成音效）/ 节奏强度 / 节奏流光 / 音乐音量。切换形态会从中心发出一次冲击波：先散开再聚拢；
+         巡演每 8.5 秒自动换一个形态。状态行在清晰模式下会显示实际绘制数量。</p>
+      <h4>可复现</h4>
+      <p>在地址后加 <kbd>?seed=任意字符串</kbd>，同一 seed 的初始构图、形态分布、汉字分配与形状分配完全一致；未提供时会自动生成并写回地址栏。</p>
+      <h4>性能</h4>
+      <p>掉帧自动降低粒子数（下限 300），恢复流畅后缓慢回升；面板显示「实际 / 设定」。汉字与混合形状会预渲染更多精灵，配色过渡时自动节流重建。</p>
+    </div>
+  </div>
+  <div class="close">按 H 关闭</div>
+</div>
+
+<script>
+"use strict";
+/* =========================================================================
+   交互式粒子光场 / Particle Light Field  v2.7
+   单文件 · Canvas 2D · Web Audio · 零依赖 · 零外部资源
+   v2：预设形态（几何/函数曲线编排 + 沿轨迹流动）、粒子形状、自动巡演、帮助浮层。
+   v2.1：形态可跟随鼠标（中心平滑偏移 + 局部目标点形变），M 键锁定巡演展示。
+   v2.2：形态中心改为二阶弹簧-阻尼惯性系统；按住可过冲，松手滑行后缓慢回中。
+   v2.3：新增阻尼 / 惯性滑杆；新增正弦 / 余弦 / 正余弦叠加、斐波那契螺旋 / 黄金角花盘 /
+        斐波那契方块、DNA 双螺旋、银河旋臂共 8 套形态；新增「汉字」粒子形状（16 字，
+        seed 固定分配，系统字体预渲染为精灵）；形态支持 o.z 景深与 o.r3 角色种子。
+   v2.4：新增 Web Audio 程序化音效（交互音 + 可开关氛围，无任何音频文件）；
+        汉字粒子按 seed 固定分配字号并可用「字号差异」滑杆调节；新增音量滑杆。
+   v2.5：新增本地音乐上传（file + 拖放）与 FFT 频谱/节拍分析，粒子随低频呼吸、
+        中频流动、高频抖动、鼓点冲击波响应；24 段频谱条、进度条、BPM、节奏强度与音乐音量。
+   v2.6：新增「清晰度」控制。细节形状（气泡/眼睛/汉字等）改走独立 source-over 通道：
+        精灵自带深色渐变底片让空腔与笔画间隙真正变暗，汉字改实心高亮笔画，
+        并联动放大尺寸、缩短拖尾、稀释绘制密度；光点形状仍走原叠加光场。
+   v2.7：新增「节奏流光」。音乐播放时按低频/中频/鼓点驱动全局速度光迹（批量单 path
+        描边）与背景拖尾呼吸；「流光」形状改水平光迹精灵，按速度方向旋转、按节拍拉伸尾迹。
+   结构：配置 → 工具 → 配色 → 形态库 → 形状库 → 状态 → 画布/DPR
+        → 预渲染资源 → 粒子 → 物理 → 渲染 → 音效 → 交互/UI → 音乐引擎
+        → 主循环 → 启动
+   ========================================================================= */
+
+/* ---------------------------------- 1. 配置 ---------------------------------- */
+const CFG = {
+  MAX_PARTICLES : 3000,
+  DEFAULT_COUNT : 1500,
+  MIN_AUTO      : 300,
+  STEP          : 1 / 60,      // 固定物理步长：同 seed + 同输入 → 相同演化
+  MAX_SPEED     : 620,
+  COLOR_SPEED   : 300,         // 冷暖渐变达到"暖"的速度 (px/s)
+  DAMP_BASE     : 0.978,
+  FORM_DRAG     : 0.90,        // 形态模式专用阻尼（配合弹簧≈临界阻尼，不振荡）
+  FORM_K        : 9,           // 弹簧刚度基准
+  FORM_MOUSE    : 0.30,        // 形态模式下鼠标扰动系数
+  FORM_FLOW     : 0.18,        // 形态模式下环境流场系数
+  ATTRACT       : 260,
+  REPEL         : 900,
+  FLOW          : 34,
+  FIELD_R       : 300,
+  CORE_R        : 70,
+  TRAIL         : 0.115,
+  FLOW_RATE     : 0.12,        // 单位：曲线周期/秒（乘以流动速度滑杆）
+  SPRITE_N      : 24,          // 冷暖色量化档数
+  SPRITE_PX     : 80,          // 单个形状精灵分辨率
+  CLARITY_MIN   : 20,          // 清晰模式：细节形状最小绘制直径 (CSS px)
+  CLARITY_MIN_HZ: 28,          // 清晰模式：汉字最小绘制直径（笔画需要更多像素）
+  PAL_DUR       : 0.85,
+  WAVE_SPEED    : 780,
+  WAVE_LIFE     : 1.15,
+  WAVE_BAND     : 70,
+  WAVE_IMPULSE  : 2600,
+  TOUR_MS       : 8500,
+  FFT_SIZE      : 2048,       // 音乐 FFT：1024 个频点，足够分辨低频鼓点
+  EQ_BANDS      : 24,         // 面板频谱条数量（30Hz–12kHz 对数分段）
+  BEAT_GAP_MS   : 230,        // 两次鼓点识别的最小间隔
+  AUTO_WAVE_MS  : 330         // 鼓点自动冲击波节流
+};
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+
+/* ---------------------------------- 2. 工具 ---------------------------------- */
+function mulberry32(a){                 // 确定性 PRNG
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function hashSeed(str){                 // 任意字符串 → uint32
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+const lerp3 = (a, b, t) => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t
+];
+const rgb  = c => "rgb("   + (c[0]|0) + "," + (c[1]|0) + "," + (c[2]|0) + ")";
+const rgba = (c, a) => "rgba(" + (c[0]|0) + "," + (c[1]|0) + "," + (c[2]|0) + "," + a + ")";
+
+/* ---------------------------------- 3. 配色 ---------------------------------- */
+const PALETTES = [
+  { key:"aurora", name:"深蓝熔金", cool:[ 46,120,255], warm:[255,168, 74], bg:[ 5, 8,18] },
+  { key:"tide",   name:"青碧绯樱", cool:[ 24,226,196], warm:[255, 74,126], bg:[ 4,14,16] },
+  { key:"nebula", name:"紫电琥珀", cool:[132, 86,255], warm:[255,214, 92], bg:[10, 6,20] }
+];
+
+/* ------------------------------ 4. 预设形态库 ------------------------------ */
+/* fn(u, layer, out)：u∈[0,1) 为轨迹参数，layer∈[0,1) 为分层；
+   out.r3 是每个粒子由 seed 固定的第三随机数（角色分配）；out.z 可选景深缩放（默认 1）。
+   out.x/out.y ∈ 约 [-1,1]，绘制时统一乘以 R = min(W,H)*0.38。
+   closed=false 的开放曲线用三角波往返，避免首尾跳变。
+   流动速度在 simulate() 中按曲线复杂度再缩放，防止弹簧跟不上目标点。        */
+const PHI = (1 + Math.sqrt(5)) / 2;
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));      // 137.507°
+
+/* 斐波那契铺砖：按 右→上→左→下 循环贴方块，每步边长恰等于当前包围盒对应边，
+   于是边长序列自动长成 1,1,2,3,5,8,13,21,34…；最后整体等比归一化到 ±0.93。
+   每个 tile 预存四角、1/4 圆弧圆心与两条正交单位方向，避免逐粒子重算。       */
+const FIB_TILES = (() => {
+  const t = [];
+  let minX = 0, minY = 0, maxX = 1, maxY = 1;
+  t.push({ x:0, y:0, s:1, d:0 });
+  for (let i = 1; i < 9; i++){
+    const d = i % 4, W = maxX - minX, H = maxY - minY;
+    if      (d === 0){ t.push({ x:maxX,   y:minY,   s:H, d }); maxX += H; }
+    else if (d === 1){ t.push({ x:minX,   y:maxY,   s:W, d }); maxY += W; }
+    else if (d === 2){ t.push({ x:minX-H, y:minY,   s:H, d }); minX -= H; }
+    else             { t.push({ x:minX,   y:minY-W, s:W, d }); minY -= W; }
+  }
+  const cx = (minX+maxX)/2, cy = (minY+maxY)/2;
+  const k = 1.86 / Math.max(maxX-minX, maxY-minY);
+  return t.map(q => {
+    const x = (q.x + q.s/2 - cx)*k, y = (q.y + q.s/2 - cy)*k, s = q.s*k;
+    const cor = [[x-s/2,y-s/2],[x+s/2,y-s/2],[x+s/2,y+s/2],[x-s/2,y+s/2]];
+    const c = cor[(q.d+3)%4], a = cor[(q.d+2)%4], b = cor[q.d%4];
+    return { cor, c, s,
+             da:[(a[0]-c[0])/s, (a[1]-c[1])/s],
+             db:[(b[0]-c[0])/s, (b[1]-c[1])/s] };
+  });
+})();
+
+const FORMATIONS = [
+  { key:"free",       name:"自由流场",     closed:true,  fn:null },
+  { key:"circle",     name:"同心圆",       closed:true,  fn:(u,l,o)=>{
+      const t=u*TAU, r=0.28+0.67*l; o.x=Math.cos(t)*r; o.y=Math.sin(t)*r; } },
+  { key:"square",     name:"正方形",       closed:true,  fn:(u,l,o)=>{
+      const s=0.28+0.67*l, q=u*4, side=Math.floor(q)%4, f=q-Math.floor(q);
+      let x,y;
+      if(side===0){x=1;y=-1+2*f;} else if(side===1){x=1-2*f;y=1;}
+      else if(side===2){x=-1;y=1-2*f;} else {x=-1+2*f;y=-1;}
+      o.x=x*s; o.y=y*s; } },
+  { key:"triangle",   name:"等边三角",     closed:true,  fn:(u,l,o)=>{
+      const s=0.30+0.65*l, v=[[0,-1],[0.866,0.5],[-0.866,0.5]], q=u*3,
+            i=Math.floor(q)%3, f=q-Math.floor(q), a=v[i], b=v[(i+1)%3];
+      o.x=(a[0]+(b[0]-a[0])*f)*s; o.y=(a[1]+(b[1]-a[1])*f)*s; } },
+  { key:"star",       name:"五角星",       closed:true,  fn:(u,l,o)=>{
+      const s=0.30+0.66*l, q=u*10, i=Math.floor(q)%10, f=q-Math.floor(q);
+      const pt=k=>{ const a=-Math.PI/2+k*Math.PI/5, r=(k%2===0?1:0.42);
+                    return [Math.cos(a)*r, Math.sin(a)*r]; };
+      const a=pt(i), b=pt((i+1)%10);
+      o.x=(a[0]+(b[0]-a[0])*f)*s; o.y=(a[1]+(b[1]-a[1])*f)*s; } },
+  { key:"sine",       name:"正弦波",       closed:false, fn:(u,l,o)=>{
+      const x=-1+2*u;
+      o.x=x*0.96; o.y=0.46*Math.sin(x*Math.PI*2.4 + l*TAU) + (l-0.5)*0.42; } },
+  { key:"heart",      name:"心形线",       closed:true,  fn:(u,l,o)=>{
+      const t=u*TAU, s=0.62+0.36*l, st=Math.sin(t);
+      o.x=(16*st*st*st/17)*s;
+      o.y=-(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))/17*s; } },
+  { key:"rose",       name:"玫瑰线",       closed:true,  fn:(u,l,o)=>{
+      const t=u*TAU, r=Math.cos(4*t)*(0.55+0.43*l);
+      o.x=r*Math.cos(t); o.y=r*Math.sin(t); } },
+  { key:"lissajous",  name:"李萨如",       closed:true,  fn:(u,l,o)=>{
+      const t=u*TAU, s=0.62+0.32*l;
+      o.x=Math.sin(3*t+l*0.8)*s; o.y=Math.sin(4*t)*s; } },
+  { key:"lemniscate", name:"双纽线",       closed:true,  fn:(u,l,o)=>{
+      const t=u*TAU, d=1+Math.sin(t)*Math.sin(t), s=0.75+0.22*l;
+      o.x=(Math.cos(t)/d)*s; o.y=(Math.sin(t)*Math.cos(t)/d)*s*1.1; } },
+  { key:"spiral",     name:"阿基米德螺线", closed:false, fn:(u,l,o)=>{
+      const t=u*TAU*3.2 + l*TAU, r=0.06+0.90*u;
+      o.x=Math.cos(t)*r; o.y=Math.sin(t)*r; } },
+  { key:"butterfly",  name:"蝴蝶曲线",     closed:true,  fn:(u,l,o)=>{
+      const t=u*TAU*6;
+      const r=Math.exp(Math.sin(t))-2*Math.cos(4*t)
+              +Math.pow(Math.sin((2*t-Math.PI)/24),5);
+      const s=0.20+0.055*l;
+      o.x=Math.sin(t)*r*s; o.y=-Math.cos(t)*r*s; } },
+  { key:"parabola",   name:"抛物线束",     closed:false, fn:(u,l,o)=>{
+      const x=-1+2*u, a=0.5+1.4*l;
+      o.x=x*0.95; o.y=(a*x*x-0.55)*0.85; } },
+
+  /* --- 三角函数：按 layer 分频分层的平行波带 --- */
+  { key:"sinwave",    name:"正弦曲线",     closed:false, fn:(u,l,o)=>{
+      const x=-1+2*u, band=Math.floor(l*5), f=1+band*0.55;
+      o.x=x*0.95; o.y=0.30*Math.sin(x*Math.PI*2*f+band*1.1)+(band-2)*0.23; } },
+  { key:"coswave",    name:"余弦曲线",     closed:false, fn:(u,l,o)=>{
+      const x=-1+2*u, band=Math.floor(l*5), f=1+band*0.55;
+      o.x=x*0.95; o.y=0.30*Math.cos(x*Math.PI*2*f+band*1.1)+(band-2)*0.23; } },
+  { key:"sincos",     name:"正余弦叠加",   closed:false, fn:(u,l,o)=>{
+      const x=-1+2*u, band=Math.floor(l*4), ph=x*Math.PI*2*(1+band*0.6);
+      o.x=x*0.95;
+      o.y=(o.r3<0.5 ? Math.sin(ph) : Math.cos(ph))*0.42+(band-1.5)*0.17; } },
+
+  /* --- 斐波那契数列 / 黄金比 --- */
+  { key:"fibspiral",  name:"斐波那契螺旋", closed:false, fn:(u,l,o)=>{
+      const turns=2.7, b=Math.log(PHI)*2/Math.PI, th=u*TAU*turns;
+      const rMax=Math.exp(b*TAU*turns), r=0.045+0.90*(Math.exp(b*th)/rMax)*(0.78+0.22*l);
+      const a=th+l*0.22;
+      o.x=Math.cos(a)*r; o.y=Math.sin(a)*r; o.z=0.65+0.5*u; } },
+  { key:"phyllotaxis",name:"黄金角花盘",   closed:true,  fn:(u,l,o)=>{
+      const N=760, n=Math.floor(l*N), a=n*GOLDEN_ANGLE+u*TAU;   // u 循环 = 整盘旋转
+      const r=0.95*Math.sqrt((n+0.5)/N)*(0.96+0.04*o.r3);
+      o.x=Math.cos(a)*r; o.y=Math.sin(a)*r; o.z=0.75+0.35*(1-r); } },
+  { key:"fibtiles",   name:"斐波那契方块", closed:false, fn:(u,l,o)=>{
+      const ti=Math.min(FIB_TILES.length-1,(Math.pow(l,0.72)*FIB_TILES.length)|0);
+      const q=FIB_TILES[ti], pos=u*4, i=Math.floor(pos)%4, f=pos-Math.floor(pos);
+      if (o.r3<0.52){                          // 方块四边
+        const a=q.cor[i], b=q.cor[(i+1)%4];
+        o.x=a[0]+(b[0]-a[0])*f; o.y=a[1]+(b[1]-a[1])*f;
+      } else {                                 // 每格一段 1/4 圆弧 → 连成黄金螺旋
+        const ang=f*Math.PI*0.5, ca=Math.cos(ang), sa=Math.sin(ang);
+        o.x=q.c[0]+q.s*(q.da[0]*ca+q.db[0]*sa);
+        o.y=q.c[1]+q.s*(q.da[1]*ca+q.db[1]*sa);
+      }
+  } },
+
+  /* --- DNA 双螺旋：两条反向主链 + 18 根碱基横档，o.z 制造前后景深 --- */
+  { key:"dna",        name:"DNA 双螺旋",   closed:false, fn:(u,l,o)=>{
+      const turns=2.4, a=u*TAU*turns, y=-0.95+1.9*u, amp=0.60, r3=o.r3;
+      if (r3<0.78){
+        const s=r3<0.39?1:-1;
+        o.x=s*Math.cos(a)*amp; o.y=y;
+        o.z=0.55+0.75*(0.5+0.5*s*Math.sin(a));
+      } else {
+        const N=18, q=l*N, idx=Math.floor(q), uy=(idx+0.5)/N;
+        const half=Math.cos(uy*TAU*turns)*amp, f=(q-idx)*2-1;
+        o.x=f*half;
+        o.y=-0.95+1.9*uy + 0.012*Math.sin(u*TAU*2+idx);
+        o.z=0.80+0.30*(1-Math.abs(f));
+      }
+  } },
+
+  /* --- 银河：核球 + 四条旋臂 + 星晕；u 循环 = 整盘缓慢刚体旋转 --- */
+  { key:"galaxy",     name:"银河旋臂",     closed:true,  fn:(u,l,o)=>{
+      const r3=o.r3, arms=4, twist=Math.PI*2.1;
+      let r, a;
+      if (r3<0.15){                           // 核球
+        r=0.04+0.24*Math.sqrt(l); a=u*TAU+l*TAU; o.z=1.25;
+      } else if (r3>0.93){                    // 稀疏星晕
+        r=0.78+0.24*l; a=u*TAU+l*TAU; o.z=0.62;
+      } else {                                // 旋臂盘：半径由 l 定，臂号由 r3 定
+        r=0.10+0.86*Math.sqrt(l);
+        const arm=Math.floor(r3*arms)%arms;
+        a=arm*TAU/arms + r*twist + u*TAU + (r3-0.5)*0.30;
+        o.z=0.72+0.45*(1-r);
+      }
+      o.x=Math.cos(a)*r; o.y=Math.sin(a)*r*0.80;   // 压扁 = 盘面倾角
+  } }
+];
+
+/* ------------------------------ 5. 粒子形状库 ------------------------------ */
+/* 形状只在离屏预渲染时画一次，运行时仅 drawImage，零额外开销。
+   detail 形状在「清晰度 > 0」时额外铺一层深色渐变底片，并用 source-over
+   绘制——这样空腔、瞳孔、笔画间隙是真正被压暗的像素，而不是「透明但被
+   邻近粒子加亮填满」。清晰度 = 0 时仍走原来的 lighter 纯光场。       */
+// 清晰模式暗底：中心近黑、边缘渐隐，避免硬方块，同时压暗该处已有光迹
+function drawBackdrop(g,S){
+  const R=S/2;
+  const d=g.createRadialGradient(R,R,S*0.04,R,R,R*0.99);
+  d.addColorStop(0.00,"rgba(3,6,14,0.94)");
+  d.addColorStop(0.55,"rgba(3,6,14,0.86)");
+  d.addColorStop(0.82,"rgba(3,6,14,0.32)");
+  d.addColorStop(1.00,"rgba(3,6,14,0)");
+  g.fillStyle=d; g.fillRect(0,0,S,S);
+}
+function sGlow(g,c,S){
+  const R=S/2, core=lerp3(c,[255,255,255],0.34);
+  const grad=g.createRadialGradient(R,R,0,R,R,R);
+  grad.addColorStop(0.00,rgba(core,0.95)); grad.addColorStop(0.12,rgba(c,0.58));
+  grad.addColorStop(0.32,rgba(c,0.16));   grad.addColorStop(0.65,rgba(c,0.03));
+  grad.addColorStop(1.00,rgba(c,0));
+  g.fillStyle=grad; g.fillRect(0,0,S,S);
+}
+function sBubble(g,c,S){
+  const R=S/2, r=S*0.32;
+  g.shadowColor=rgba(c,0.95); g.shadowBlur=S*0.12;
+  g.strokeStyle=rgba(c,0.94); g.lineWidth=S*0.075;       // 加粗外环：缩小后仍是完整圆
+  g.beginPath(); g.arc(R,R,r,0,TAU); g.stroke();
+  g.shadowBlur=0;
+  g.strokeStyle=rgba(c,0.30); g.lineWidth=S*0.022;       // 内壁淡圈，中央保持暗腔
+  g.beginPath(); g.arc(R,R,r*0.84,0,TAU); g.stroke();
+  g.strokeStyle=rgba(lerp3(c,[255,255,255],0.78),1); g.lineWidth=S*0.070;
+  g.beginPath(); g.arc(R,R,r,-2.62,-1.95); g.stroke();   // 左上高光弧
+  g.fillStyle=rgba([255,255,255],0.90);
+  g.beginPath(); g.arc(R-r*0.42,R-r*0.46,S*0.038,0,TAU); g.fill();
+}
+function sEye(g,c,S){
+  const R=S/2, w=S*0.37, h=S*0.24;
+  g.lineJoin="round"; g.shadowColor=rgba(c,0.8); g.shadowBlur=S*0.08;
+  g.strokeStyle=rgba(c,0.96); g.lineWidth=S*0.065;
+  g.beginPath();                                        // 杏仁形眼睑
+  g.moveTo(R-w,R); g.quadraticCurveTo(R,R-h*2,R+w,R);
+  g.quadraticCurveTo(R,R+h*2,R-w,R); g.closePath(); g.stroke();
+  g.shadowBlur=0;
+  g.strokeStyle=rgba(lerp3(c,[255,255,255],0.30),0.98); g.lineWidth=S*0.062;
+  g.beginPath(); g.arc(R,R,S*0.118,0,TAU); g.stroke();  // 虹膜亮环（中心留暗 = 瞳孔）
+  g.fillStyle=rgba([255,255,255],0.92);                 // 高光点
+  g.beginPath(); g.arc(R-S*0.038,R-S*0.038,S*0.030,0,TAU); g.fill();
+}
+function sStar(g,c,S){
+  const R=S/2, outer=S*0.42, inner=S*0.07;
+  g.shadowColor=rgba(c,0.9); g.shadowBlur=S*0.10;
+  g.fillStyle=rgba(c,0.26); g.strokeStyle=rgba(c,0.90); g.lineWidth=S*0.028;
+  g.beginPath();
+  for(let i=0;i<8;i++){
+    const a=-Math.PI/2+i*Math.PI/4, rr=(i%2===0?outer:inner);
+    const x=R+Math.cos(a)*rr, y=R+Math.sin(a)*rr;
+    if(i===0) g.moveTo(x,y); else g.lineTo(x,y);
+  }
+  g.closePath(); g.fill(); g.stroke();
+  g.shadowBlur=0; g.fillStyle=rgba([255,255,255],0.80);
+  g.beginPath(); g.arc(R,R,S*0.035,0,TAU); g.fill();
+}
+function sRing(g,c,S){
+  const R=S/2;
+  g.shadowColor=rgba(c,0.9); g.shadowBlur=S*0.09;
+  g.strokeStyle=rgba(c,0.80); g.lineWidth=S*0.055;
+  g.beginPath(); g.arc(R,R,S*0.30,0,TAU); g.stroke();
+  g.shadowBlur=0;
+  g.strokeStyle=rgba(c,0.25); g.lineWidth=S*0.020;
+  g.beginPath(); g.arc(R,R,S*0.20,0,TAU); g.stroke();
+  g.fillStyle=rgba([255,255,255],0.55);
+  g.beginPath(); g.arc(R,R,S*0.030,0,TAU); g.fill();
+}
+function sDiamond(g,c,S){
+  const R=S/2, d=S*0.36;
+  g.lineJoin="round"; g.shadowColor=rgba(c,0.85); g.shadowBlur=S*0.08;
+  g.strokeStyle=rgba(c,0.85); g.lineWidth=S*0.040;
+  g.beginPath(); g.moveTo(R,R-d); g.lineTo(R+d,R); g.lineTo(R,R+d);
+  g.lineTo(R-d,R); g.closePath(); g.stroke();
+  g.shadowBlur=0; g.fillStyle=rgba(c,0.13); g.fill();
+  g.strokeStyle=rgba(c,0.30); g.lineWidth=S*0.018;
+  g.beginPath(); g.moveTo(R,R-d*0.5); g.lineTo(R+d*0.5,R);
+  g.lineTo(R,R+d*0.5); g.lineTo(R-d*0.5,R); g.closePath(); g.stroke();
+}
+/* 「流光」：水平光迹（左尾右头），运行时按粒子速度方向旋转、按节拍拉伸尾长 */
+function sComet(g,c,S){
+  const R=S/2;
+  const grad=g.createLinearGradient(R-S*0.44,R,R+S*0.40,R);
+  grad.addColorStop(0.00,rgba(c,0));
+  grad.addColorStop(0.55,rgba(c,0.26));
+  grad.addColorStop(1.00,rgba(lerp3(c,[255,255,255],0.5),0.94));
+  g.strokeStyle=grad; g.lineWidth=S*0.085; g.lineCap="round";
+  g.beginPath(); g.moveTo(R-S*0.40,R); g.lineTo(R+S*0.28,R); g.stroke();
+  g.shadowColor=rgba(c,0.90); g.shadowBlur=S*0.10;
+  g.fillStyle=rgba([255,255,255],0.92);
+  g.beginPath(); g.arc(R+S*0.30,R,S*0.060,0,TAU); g.fill();
+  g.shadowBlur=0;
+}
+/* 汉字形状：用系统字体（不加载任何外部字体文件）预渲染为「字 × 色档」精灵池。
+   每个粒子按 seed 固定分得一个字。原先的「亮描边 + 半透明笔画」在缩到 10px 时
+   笔画会粘连糊掉，现改为实心高亮字 + 亮外晕，配合暗底在缩小后仍能读出字形。 */
+const HANZI = "光场星河觉醒能量心静远道山水云月";
+function sHanzi(g,c,S,v){
+  const R=S/2, ch=HANZI.charAt(v%HANZI.length);
+  const hi=lerp3(c,[255,255,255],0.55);
+  g.font="800 "+(S*0.70).toFixed(1)+"px 'Microsoft YaHei','PingFang SC',"
+        +"'Hiragino Sans GB','Noto Sans CJK SC','SimHei',sans-serif";
+  g.textAlign="center"; g.textBaseline="middle"; g.lineJoin="round";
+  g.shadowColor=rgba(c,0.90); g.shadowBlur=S*0.13;
+  g.strokeStyle=rgba(hi,0.60); g.lineWidth=S*0.070;      // 外晕加粗笔画
+  g.strokeText(ch,R,R);
+  g.shadowBlur=0;
+  g.fillStyle=rgba(hi,0.98); g.fillText(ch,R,R);         // 实心亮字
+  g.strokeStyle=rgba([255,255,255],0.42); g.lineWidth=S*0.010;
+  g.strokeText(ch,R,R);                                // 细亮芯提对比
+}
+const SHAPES = [
+  { key:"glow",    name:"光点", scale:1.00, draw:sGlow },   // 唯一不进清晰通道的形状
+  { key:"bubble",  name:"气泡", scale:1.45, detail:true, draw:sBubble },
+  { key:"eye",     name:"眼睛", scale:1.55, detail:true, draw:sEye },
+  { key:"star",    name:"星芒", scale:1.30, detail:true, draw:sStar },
+  { key:"ring",    name:"光环", scale:1.35, detail:true, draw:sRing },
+  { key:"diamond", name:"菱形", scale:1.30, detail:true, draw:sDiamond },
+  { key:"comet",   name:"流光", scale:1.35, detail:true, draw:sComet },
+  // variants = 字数，steps = 该形状自己的色档数（16×12 张 64px 精灵，控制显存与重建成本）
+  { key:"hanzi",   name:"汉字", scale:1.75, detail:true, px:64,
+    draw:sHanzi, variants:HANZI.length, steps:12 }
+];
+const MIX = SHAPES.length;                      // 额外一档：缤纷混合
+const shapeLabel = i => i === MIX ? "缤纷混合" : SHAPES[i].name;
+
+/* ---------------------------------- 6. 状态 ---------------------------------- */
+const qs = new URLSearchParams(location.search);
+let seedRaw = qs.get("seed");
+if (seedRaw === null || seedRaw === ""){
+  seedRaw = String(Math.floor(Math.random() * 0xFFFFFFFF));
+  try { history.replaceState(null, "", location.pathname + "?seed=" + encodeURIComponent(seedRaw) + location.hash); }
+  catch (e) { /* file:// 下个别浏览器禁止，忽略 */ }
+}
+const SEED = hashSeed(seedRaw);
+
+let W = 0, H = 0, DPR = 1;
+let desired = CFG.DEFAULT_COUNT, active = CFG.DEFAULT_COUNT;
+let paused = false, helpOn = false, tour = false, tourAt = 0;
+let formation = 0, shapeMode = 0;
+let followMouse = true;
+let followPaused = false;                            // 松手后暂停跟随，直到下一次鼠标移动
+let cxOff = 0, cyOff = 0, vxOff = 0, vyOff = 0;      // 形态中心：位置 + 速度（惯性）
+let forceK = 1, flowSpeed = 1, dampK = 1, inertiaK = 1, textVarK = 1;
+/* 清晰度：0 = 纯叠加光场（v2.5 观感）；>0 = 细节形状走独立 source-over 清晰通道。
+   由滑杆 / Q 键控制，同时影响精灵暗底、绘制尺寸、拖尾长度与绘制密度。 */
+let clarityK = 1;
+let lastDrawN = 0;                                  // HUD：本帧实际绘制的粒子数
+const detailOn = () => clarityK > 0 &&
+              (shapeMode === MIX || !!SHAPES[shapeMode].detail);
+let reactK = 1, musicVol = 0.8;                // 节奏联动强度 / 音乐播放音量（独立于音效）
+let trailK = 1.2;                               // 节奏流光：速度光迹 / 拖尾呼吸的幅度
+let autoWaveTs = 0;                             // 鼓点自动冲击波上次触发时间
+let audioUnlocked = false;                          // 浏览器自动播放策略：首次手势解锁
+let simTime = 0, acc = 0, lastTs = 0, lastHud = 0, lastEnergyTs = 0;
+let fadeAlpha = CFG.TRAIL;
+let frameEMA = 16.7, dtMin = 16.7, lowMs = 0, highMs = 0, frames = 0;
+
+let palIndex = 0, palT = 1;
+let fromCool, fromWarm, fromBg, toCool, toWarm, toBg;
+let curCool, curWarm, curBg;
+
+const mouse = { x:0, y:0, inside:false, down:false, boost:0, has:false };
+let pressT = 0, pressX = 0, pressY = 0, pressDragged = false;
+const waves = [];
+const parts = [];
+const sprites = [];          // sprites[形状][变体*色档数 + 色档] → 离屏 canvas（对象池复用）
+
+/* ---------------------------------- 7. 画布 / DPR ---------------------------------- */
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d", { alpha:false });
+const bgCanvas = document.createElement("canvas");
+const bgCtx = bgCanvas.getContext("2d");
+
+function resize(){
+  const oldW = W, oldH = H;
+  W = Math.max(1, window.innerWidth);
+  H = Math.max(1, window.innerHeight);
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width  = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + "px"; canvas.style.height = H + "px";
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);       // 之后一律使用 CSS 像素坐标
+  if (oldW > 0 && oldH > 0){
+    const sx = W/oldW, sy = H/oldH;
+    for (let i = 0; i < parts.length; i++){ parts[i].x *= sx; parts[i].y *= sy; }
+  } else placeAll();
+  buildBg();
+  render(true);
+}
+
+/* ------------------------------ 8. 预渲染资源 ------------------------------ */
+function buildSprites(){
+  const N = CFG.SPRITE_N;
+  const list = shapeMode === MIX ? SHAPES.map((_,i)=>i) : [shapeMode];
+  for (const si of list){
+    const sh = SHAPES[si], S = sh.px || CFG.SPRITE_PX;
+    const steps = sh.steps || N, V = sh.variants || 1;   // 汉字：16 字 × 12 色档
+    const row = sprites[si] || (sprites[si] = []);
+    for (let v = 0; v < V; v++) for (let b = 0; b < steps; b++){
+      const c = lerp3(curCool, curWarm, b/(steps-1));
+      const idx = v*steps + b;
+      let cv = row[idx];
+      if (!cv) cv = row[idx] = document.createElement("canvas");
+      cv.width = S; cv.height = S;              // 重设尺寸 = 清空 + 重置绘图状态
+      const g = cv.getContext("2d");
+      // 显式复位，避免个别浏览器保留 shadowBlur / 文本样式造成辉光累积
+      g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,S,S);
+      g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+      g.shadowBlur = 0; g.shadowColor = "transparent"; g.lineCap = "butt";
+      if (sh.detail && clarityK > 0) drawBackdrop(g, S);  // 清晰通道的局部暗场
+      sh.draw(g, c, S, v);
+    }
+  }
+}
+// 粒子 → 精灵索引：普通形状只有色档；带 variants 的形状再按 seed 固定字 / 图样分档
+function spriteAt(si, p, bin){
+  const sh = SHAPES[si], row = sprites[si];
+  if (!row) return null;
+  const steps = sh.steps || CFG.SPRITE_N;
+  const b = steps === CFG.SPRITE_N ? bin : Math.min(steps-1, (bin*steps/CFG.SPRITE_N)|0);
+  const v = sh.variants ? p.char % sh.variants : 0;
+  return row[v*steps + b];
+}
+function buildBg(){
+  // 1/3 分辨率绘制平滑渐变再拉伸：每帧重建也只有 ~15 万像素
+  const bw = Math.max(2, Math.round(W/3)), bh = Math.max(2, Math.round(H/3));
+  bgCanvas.width = bw; bgCanvas.height = bh;
+  const g = bgCtx.createRadialGradient(bw*0.5, bh*0.45, 0, bw*0.5, bh*0.45,
+                                       Math.max(bw,bh)*0.78);
+  g.addColorStop(0.00, rgb(lerp3(curBg, curCool, 0.06)));
+  g.addColorStop(0.55, rgb(curBg));
+  g.addColorStop(1.00, rgb(lerp3(curBg, [0,0,0], 0.35)));
+  bgCtx.fillStyle = g; bgCtx.fillRect(0, 0, bw, bh);
+}
+let assetKey = "", lastAssetTs = -1e9;
+function syncAssets(ts, force){
+  const key = [curCool,curWarm,curBg].map(c=>c.map(v=>Math.round(v)).join(",")).join("|")
+            + "|" + shapeMode + "|" + (clarityK > 0 ? 1 : 0);  // 明暗底切换时重建精灵
+  if (!force && key === assetKey) return false;
+  // 配色过渡时按 ~22fps 节流重建（混合形状需 168 张精灵），过渡结束再补一次精确值
+  if (!force && palT < 1 && ts - lastAssetTs < 45) return false;
+  assetKey = key; lastAssetTs = ts;
+  buildSprites(); buildBg();
+  document.documentElement.style.setProperty("--accent", rgb(curWarm));
+  return true;
+}
+function initColors(){
+  const p = PALETTES[0];
+  curCool=p.cool.slice(); curWarm=p.warm.slice(); curBg=p.bg.slice();
+  fromCool=curCool.slice(); fromWarm=curWarm.slice(); fromBg=curBg.slice();
+  toCool=curCool.slice();  toWarm=curWarm.slice();  toBg=curBg.slice();
+  syncAssets(-1e9, true);
+}
+
+/* ---------------------------------- 9. 粒子 ---------------------------------- */
+// 归一化坐标 + seed 派生的 u/layer/shape：同 seed → 同构图、同轨迹分配、同形状分配
+function makeParticles(){
+  const rnd = mulberry32(SEED);
+  parts.length = 0;
+  for (let i = 0; i < CFG.MAX_PARTICLES; i++){
+    parts.push({
+      nx:rnd(), ny:rnd(),
+      vx0:(rnd()-0.5)*44, vy0:(rnd()-0.5)*44,
+      size:6+rnd()*9, phase:rnd()*TAU,
+      drag:CFG.DAMP_BASE+rnd()*0.012, flow:0.6+rnd()*0.9,
+      u:rnd(), layer:rnd(), shape:(rnd()*SHAPES.length)|0,
+      char:(rnd()*HANZI.length)|0, r3:rnd(), z:1,
+      textScale:0.42 + 1.85*Math.pow(rnd(), 1.7),   // 汉字字号：偏小分布，大字稀少
+      x:0, y:0, vx:0, vy:0, sp:0
+    });
+  }
+  placeAll();
+}
+function placeAll(){
+  for (let i = 0; i < parts.length; i++){
+    const p = parts[i];
+    p.x=p.nx*W; p.y=p.ny*H; p.vx=p.vx0; p.vy=p.vy0;
+    p.sp=Math.hypot(p.vx,p.vy);
+  }
+}
+
+/* ---------------------------------- 10. 物理 ---------------------------------- */
+const tgt = { x:0, y:0, z:1, r3:0 };   // z = 景深缩放，r3 = 角色随机种子
+// 曲线越复杂，同样 u 增速下目标点移动越快；按比例降速以保持轮廓清晰
+const FLOW_SPD = {
+  sine:0.8, heart:0.8, rose:0.6, lissajous:0.7,
+  lemniscate:0.8, spiral:0.5, butterfly:0.35, parabola:0.8,
+  sinwave:0.8, coswave:0.8, sincos:0.8,
+  fibspiral:0.5, phyllotaxis:0.7, fibtiles:0.5, dna:0.6, galaxy:0.8
+};
+function simulate(dt){
+  simTime += dt;
+  const t = simTime, n = active;
+  const F = FORMATIONS[formation];
+  const forming = !!F.fn;
+  /* 音乐节奏联动：未加载音乐时 viz 全为 0，画面与 v2.4 完全一致（seed 可复现） */
+  const mv = Music.viz;
+  const bs = mv.bass*reactK, md = mv.mid*reactK, tr = mv.treble*reactK, bt = mv.beat*reactK;
+  const R = Math.min(W,H) * 0.38 * (1 + 0.12*bs + 0.05*bt);   // 低频 → 形态整体呼吸
+  /* 形态中心 = 二阶弹簧-阻尼系统（有速度，因而有惯性与过冲）
+     惯性滑杆 = 系统质量 inertiaK：弹簧力与阻尼同除以质量，值越大越"沉"——
+     抓取变慢、松手滑得更远、回中更久；阻尼滑杆 dampK 单独缩放耗散项。   */
+  let aimX = 0, aimY = 0, kc = 1.8, dc = 2.2;
+  const dragging = mouse.inside && mouse.down;   // 此处 on 尚未声明，直接用 mouse.inside
+  if (forming){
+    if (dragging){
+      aimX = clamp((mouse.x - W*0.5)*0.55, -W*0.22, W*0.22);
+      aimY = clamp((mouse.y - H*0.5)*0.55, -H*0.20, H*0.20);
+      kc = 16; dc = 5.5;
+    } else if (followMouse && !followPaused && mouse.inside){
+      aimX = clamp((mouse.x - W*0.5)*0.42, -W*0.18, W*0.18);
+      aimY = clamp((mouse.y - H*0.5)*0.42, -H*0.14, H*0.14);
+      kc = 7; dc = 4.2;
+    }
+  }
+  const invM = 1 / inertiaK;
+  vxOff += ((aimX - cxOff)*kc - vxOff*dc*dampK) * invM * dt;
+  vyOff += ((aimY - cyOff)*kc - vyOff*dc*dampK) * invM * dt;
+  cxOff += vxOff*dt;
+  cyOff += vyOff*dt;
+  // 限制最大偏移，避免惯性把整幅形态甩出屏幕；贴边时清掉向外速度
+  if (cxOff >  W*0.26){ cxOff =  W*0.26; vxOff = Math.min(0, vxOff); }
+  if (cxOff < -W*0.26){ cxOff = -W*0.26; vxOff = Math.max(0, vxOff); }
+  if (cyOff >  H*0.22){ cyOff =  H*0.22; vyOff = Math.min(0, vyOff); }
+  if (cyOff < -H*0.22){ cyOff = -H*0.22; vyOff = Math.max(0, vyOff); }
+  const cx = W*0.5 + cxOff, cy = H*0.5 + cyOff;
+  /* 粒子侧按 sqrt(惯性) 温和联动，并按 1/sqrt(质量) 同步调整阻尼以保持近临界，
+     避免弹簧变软而阻尼不变导致振荡；dampK 直接缩放阻尼指数（有界防发散）。 */
+  const pMass = Math.sqrt(inertiaK);
+  const k = CFG.FORM_K * forceK / pMass;
+  const dragExp = clamp(dampK / Math.sqrt(pMass), 0.5, 1.8);
+  const rate = CFG.FLOW_RATE * flowSpeed * (FLOW_SPD[F.key] || 1);
+  const dragForm = Math.pow(CFG.FORM_DRAG, dt*60*dragExp);
+
+  for (let i = waves.length-1; i >= 0; i--){
+    const w = waves[i]; w.r += CFG.WAVE_SPEED*dt; w.life -= dt;
+    if (w.life <= 0) waves.splice(i,1);
+  }
+  const on = mouse.inside;
+  const attract = on ? CFG.ATTRACT*(1+mouse.boost*1.8) : 0;
+  const repel   = (on && mouse.down) ? CFG.REPEL : 0;
+  const invField = 1/(CFG.FIELD_R*CFG.FIELD_R);
+  const flowScale = (forming ? CFG.FORM_FLOW : 1) * (1 + 1.15*md + 0.55*bt);
+  const mouseScale = forming ? (followMouse ? 0.55 : CFG.FORM_MOUSE) : 1;
+
+  for (let i = 0; i < n; i++){
+    const p = parts[i];
+    let fx = 0, fy = 0;
+
+    // (a) 程序化环境流场
+    const a = Math.sin(p.x*0.0032 + t*0.35 + p.phase*0.15)
+            + Math.cos(p.y*0.0037 - t*0.29);
+    fx += Math.cos(a*1.7+p.phase)*CFG.FLOW*p.flow*flowScale;
+    fy += Math.sin(a*1.7+p.phase)*CFG.FLOW*p.flow*flowScale;
+    // 高频（镲片 / 气声）→ 每个粒子按各自的相位轻微抖颤
+    if (tr > 0.002){
+      const q = tr*140*Math.sin(p.phase*3 + t*11);
+      fx += Math.cos(p.phase*1.7)*q;
+      fy += Math.sin(p.phase*1.7)*q;
+    }
+
+    // (b) 鼠标力场：吸引 / 排斥 + 切向涡旋 + 近距软核
+    if (on){
+      const dx=mouse.x-p.x, dy=mouse.y-p.y;
+      const d2=dx*dx+dy*dy+100, d=Math.sqrt(d2);
+      const fall=1/(1+d2*invField);
+      let f=(mouse.down?-repel:attract)*fall;
+      if (!mouse.down && d<CFG.CORE_R) f -= (CFG.CORE_R-d)*2.4;
+      const nx=dx/d, ny=dy/d;
+      fx += (nx*f-ny*f*0.35)*mouseScale;
+      fy += (ny*f+nx*f*0.35)*mouseScale;
+    }
+
+    // (c) 预设形态：弹簧牵引到曲线上的目标点，粒子沿轨迹流动
+    if (forming){
+      let u = p.u + t*rate;
+      if (rate > 0){
+        if (F.closed) u = ((u % 1) + 1) % 1;
+        else {                                   // 开放曲线用三角波 0→1→0 往返
+          const m = ((u % 2) + 2) % 2;
+          u = m > 1 ? 2 - m : m;
+        }
+      } else u = ((p.u % 1) + 1) % 1;
+      tgt.r3 = p.r3; tgt.z = 1;               // 角色种子 + 默认景深（形态可覆写）
+      F.fn(u, p.layer, tgt);
+      p.z = tgt.z;
+      let ox = cx + tgt.x*R, oy = cy + tgt.y*R;
+      // 对"目标点"而非粒子做局部形变：移动吸引出凸起、按住拨开成凹洞，
+      // 松手后由弹簧拉回，形态轮廓不被破坏但鼠标手感明显。
+      if (followMouse && on){
+        const dx=ox-mouse.x, dy=oy-mouse.y, d2=dx*dx+dy*dy;
+        if (d2 < 180*180){
+          const d=Math.sqrt(d2)+0.001, w=1-d/180;
+          const push=(mouse.down ? 1 : -0.45)*w*95;
+          ox += dx/d*push; oy += dy/d*push;
+        }
+      }
+      fx += (ox - p.x) * k;
+      fy += (oy - p.y) * k;
+    }
+
+    // (d) 冲击波：环带内径向冲量（可把成形的粒子暂时打散，随后被弹簧拉回）
+    for (let j = 0; j < waves.length; j++){
+      const w = waves[j], dx=p.x-w.x, dy=p.y-w.y;
+      const d=Math.sqrt(dx*dx+dy*dy)+0.001, diff=Math.abs(d-w.r);
+      if (diff < w.band){
+        const kk=(1-diff/w.band)*(w.life/w.maxLife);
+        const imp=CFG.WAVE_IMPULSE*(w.imp || 1)*kk/d;
+        fx += dx*imp; fy += dy*imp;
+      }
+    }
+
+    // (e) 积分：惯性 → 阻尼 → 限速 → 位移 → 环绕边界
+    p.vx += fx*dt; p.vy += fy*dt;
+    const damp = forming ? dragForm : Math.pow(p.drag, dt*60*dragExp);
+    p.vx *= damp; p.vy *= damp;
+    const sp2=p.vx*p.vx+p.vy*p.vy;
+    if (sp2 > CFG.MAX_SPEED*CFG.MAX_SPEED){
+      const s=CFG.MAX_SPEED/Math.sqrt(sp2); p.vx*=s; p.vy*=s;
+    }
+    p.x += p.vx*dt; p.y += p.vy*dt;
+    if (p.x < -24) p.x += W+48; else if (p.x > W+24) p.x -= W+48;
+    if (p.y < -24) p.y += H+48; else if (p.y > H+24) p.y -= H+48;
+    p.sp = Math.sqrt(p.vx*p.vx+p.vy*p.vy);
+  }
+  mouse.boost *= Math.pow(0.93, dt*60);
+}
+
+/* ---------------------------------- 11. 渲染 ---------------------------------- */
+function render(full){
+  if (W < 2 || H < 2) return;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = full ? 1 : fadeAlpha;
+  ctx.drawImage(bgCanvas, 0, 0, W, H);         // 低 alpha 重绘 = 拖尾
+  ctx.globalAlpha = 1;
+
+  const rv = Music.viz;
+  const rBass = rv.bass*reactK, rTreb = rv.treble*reactK, rBeat = rv.beat*reactK;
+  const clear = detailOn();
+  // 清晰通道放大粒子后必须稀释密度，否则大精灵互相盖住反而更糊；物理仍全量计算。
+  const drawN = clear ? Math.max(CFG.MIN_AUTO, Math.round(active*(1-0.40*clarityK))) : active;
+  lastDrawN = drawN;
+  const boost = clear ? 1 + 0.65*clarityK : 1;
+  const baseAlpha = clamp(0.78*(1 + 0.22*rBass + 0.18*rBeat), 0, 1);  // 鼓点提亮
+  const last = CFG.SPRITE_N-1, invColor = 1/CFG.COLOR_SPEED;
+
+  /* 两遍绘制，各只切换一次合成模式：
+     ① lighter      → 光点（清晰关闭时则是全部形状）
+     ② source-over → 细节形状，精灵自带暗底，空腔/笔画间隙是真暗像素      */
+  const pass = detailPass => {
+    ctx.globalCompositeOperation = detailPass ? "source-over" : "lighter";
+    ctx.globalAlpha = detailPass ? 1 : baseAlpha;
+    for (let i = 0; i < drawN; i++){
+      const p = parts[i];
+      const si = shapeMode === MIX ? p.shape : shapeMode;
+      const isDetail = !!SHAPES[si].detail;
+      if (clear && isDetail !== detailPass) continue;
+      // 高频与鼓点让粒子偏暖色（复用速度→冷暖的 24 档色表，无需重建精灵）
+      const s = clamp(p.sp*invColor + 0.30*rTreb + 0.20*rBeat, 0, 1);
+      const b = (s*last)|0;
+      const cv = spriteAt(si, p, b);
+      if (!cv) continue;
+      const pulse = 1 + 0.06*Math.sin(simTime*2 + p.phase);
+      // 汉字：按 seed 固定字号，textVarK 控制差异强度（0 = 全部等大，1.5 = 更夸张）
+      const hanzi = SHAPES[si].key === "hanzi";
+      const tScale = hanzi ? 1 + (p.textScale-1)*textVarK : 1;
+      let sz = p.size*(0.8+s*0.75)*SHAPES[si].scale*pulse*(p.z || 1)
+             * (1 + 0.38*rBeat + 0.20*rBass);     // 鼓点 → 粒子瞬时胀大
+      if (clear && isDetail){
+        // 清晰模式：放大 + 最小可读尺寸；汉字保留约 2 倍大小差异，但小字不再小到糊掉
+        sz *= (hanzi ? 0.72 + 0.62*tScale : 1) * boost;
+        const floor = (hanzi ? CFG.CLARITY_MIN_HZ : CFG.CLARITY_MIN)*(0.70+0.30*clarityK);
+        if (sz < floor) sz = floor;
+      } else sz *= tScale;
+      const h = sz*0.5;
+      if (SHAPES[si].key === "comet"){
+        // 水平光迹精灵 → 按速度方向旋转；低频 / 鼓点把尾迹沿运动方向拉长
+        const stretch = Math.min(4.2, 1 + (1.5*rv.bass + 2.8*rv.beat)*reactK*trailK);
+        const w = sz*stretch;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.drawImage(cv, -w*0.5, -h, w, sz);
+        ctx.restore();
+      } else ctx.drawImage(cv, p.x-h, p.y-h, sz, sz);
+    }
+  };
+  pass(false);
+  if (clear) pass(true);
+
+  /* 节奏流光：每个粒子沿速度反方向拉出一条光迹，长度 / 亮度 / 线宽由
+     低频 + 中频 + 鼓点驱动；鼓点瞬间拉长 3–4 倍并爆亮，高频让光迹偏暖。
+     全部线段合成一个 path 一次描边，避免逐粒子 stroke 开销。
+     无音乐信号时整段跳过 → 无音乐画面与 v2.6 完全一致。                   */
+  const sig = rv.level + rv.beat;
+  if (trailK > 0 && reactK > 0 && sig > 0.002){
+    const amp = reactK*trailK;
+    const lenK = 1 + 2.2*rv.bass*amp + 3.4*rv.beat*amp;
+    const a = clamp(0.10 + 0.30*rv.level*amp + 0.42*rv.beat*amp, 0, 0.82);
+    const mix = clamp(0.22 + 0.55*rv.treble*amp + 0.30*rv.beat*amp, 0, 1);
+    const lg = ctx.createLinearGradient(0, 0, W, H);
+    lg.addColorStop(0.00, rgba(lerp3(curCool,curWarm,Math.max(0,mix-0.30)), a*0.55));
+    lg.addColorStop(0.50, rgba(lerp3(curCool,curWarm,mix), a));
+    lg.addColorStop(1.00, rgba(lerp3(curCool,curWarm,Math.min(1,mix+0.25)), a));
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = lg;
+    ctx.lineWidth = clamp(0.8 + 2.4*rv.beat*amp + 1.0*rv.mid*amp, 0.6, 5.5);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    // 平时隔一个粒子采样（省约一半线段），鼓点瞬间全量铺开 → 节拍更炸且不过载
+    const stride = rv.beat*amp > 0.45 ? 1 : 2;
+    for (let i = 0; i < drawN; i += stride){
+      const p = parts[i];
+      if (p.sp < 8) continue;                  // 静止粒子不拉光迹
+      const k = Math.min(36, p.sp*0.055)*lenK/p.sp;
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.vx*k, p.y - p.vy*k);
+    }
+    ctx.stroke();
+    ctx.lineCap = "butt";
+  }
+
+  ctx.globalAlpha = 1;                          // 冲击波可见环
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < waves.length; i++){
+    const w = waves[i], life = Math.max(0, w.life/w.maxLife), a = life*life*0.55;
+    ctx.strokeStyle = rgba(curWarm, a); ctx.lineWidth = 1.2+2.2*life;
+    ctx.beginPath(); ctx.arc(w.x,w.y,w.r,0,TAU); ctx.stroke();
+    ctx.strokeStyle = rgba(curCool, a*0.35); ctx.lineWidth = 8*life;
+    ctx.beginPath(); ctx.arc(w.x,w.y,w.r*0.94,0,TAU); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+/* ------------------------------ 12. 音效引擎 ------------------------------ */
+/* 全部用 Web Audio 实时合成：振荡器 + 一次性白噪声缓冲 + 滤波 + ADSR 包络。
+   不加载任何音频文件 / 网络资源；AudioContext 只在用户手势中创建（自动播放策略）。
+   节点在 onended 时断开，短音不累积；氛围是 4 个常驻失谐振荡器，开销极低。 */
+const Sound = (() => {
+  let ac = null, master = null, comp = null, noiseBuf = null, amb = null;
+  let enabled = true, ambience = false, volume = 0.55, lastEnergy = -1;
+  const PENTA = [0,2,4,7,9,12,14,16,19,21,24];      // 五声音阶（半音）
+  const hz = n => 196 * Math.pow(2, n/12);
+
+  // force=true：即使合成音效被 V 静音也要拿到 AudioContext（音乐播放独立于此开关）
+  function ensure(force){
+    if (!enabled && !force) return null;
+    if (!ac){
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try {
+        ac = new AC();
+        comp = ac.createDynamicsCompressor();
+        comp.threshold.value = -16; comp.knee.value = 20; comp.ratio.value = 5;
+        master = ac.createGain(); master.gain.value = enabled ? volume : 0.0001;
+        master.connect(comp); comp.connect(ac.destination);
+        noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate), ac.sampleRate);
+        const d = noiseBuf.getChannelData(0), nr = mulberry32((0x5A1700 ^ SEED) >>> 0);
+        for (let i = 0; i < d.length; i++) d[i] = nr()*2-1;   // 固定噪声，同 seed 一致
+      } catch(e){ ac = null; return null; }
+    }
+    if (ac.state === "suspended"){
+      try { const p = ac.resume(); if (p && p.catch) p.catch(()=>{}); } catch(e){}
+    }
+    return ac;
+  }
+  // 单音：可选频率滑音、低通与延迟；包络统一走指数斜坡，避免爆音
+  function tone(o){
+    const c = ensure(); if (!c) return;
+    const t = c.currentTime + (o.delay || 0);
+    const dur = o.dur || 0.25, atk = o.attack || 0.006;
+    const rel = Math.max(o.rel || dur, atk + 0.02);
+    const osc = c.createOscillator(); osc.type = o.type || "sine";
+    osc.frequency.setValueAtTime(o.f0, t);
+    if (o.f1 && o.f1 !== o.f0)
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), t+dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.gain || 0.12), t+atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+rel);
+    if (o.cutoff){
+      const f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = o.cutoff;
+      osc.connect(f); f.connect(g);
+    } else osc.connect(g);
+    g.connect(master);
+    osc.start(t); osc.stop(t+rel+0.05);
+    osc.onended = ()=>{ try { osc.disconnect(); g.disconnect(); } catch(e){} };
+  }
+  // 噪声：带通扫频做 whoosh / 木击质感
+  function noise(o){
+    const c = ensure(); if (!c || !noiseBuf) return;
+    const t = c.currentTime + (o.delay || 0), dur = o.dur || 0.3;
+    const src = c.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = c.createBiquadFilter(); f.type = o.filter || "bandpass";
+    f.frequency.setValueAtTime(o.f0 || 900, t);
+    if (o.f1) f.frequency.exponentialRampToValueAtTime(Math.max(40, o.f1), t+dur);
+    f.Q.value = o.q || 1.2;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.gain || 0.10), t+0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t); src.stop(t+dur+0.05);
+    src.onended = ()=>{ try { src.disconnect(); f.disconnect(); g.disconnect(); } catch(e){} };
+  }
+
+  const api = {
+    get state(){ return { enabled, ambience, volume, ready:!!ac }; },
+    unlock(){ return !!ensure(); },
+    context(){ return ensure(true); },          // 供音乐模块复用同一个 AudioContext
+    setEnabled(on){
+      enabled = on;
+      if (!on){
+        if (master && ac) master.gain.setTargetAtTime(0.0001, ac.currentTime, 0.05);
+        if (amb && ac) amb.bus.gain.setTargetAtTime(0.0001, ac.currentTime, 0.1);
+      } else {
+        ensure();
+        if (master && ac) master.gain.setTargetAtTime(volume, ac.currentTime, 0.08);
+        if (ambience && ac) api.setAmbience(true);
+      }
+    },
+    setVolume(v){ volume = v; if (master && ac) master.gain.setTargetAtTime(v, ac.currentTime, 0.05); },
+    setAmbience(on){
+      ambience = on;
+      const c = ensure(); if (!c) return;
+      if (!amb){
+        const bus = c.createGain(); bus.gain.value = 0.0001;
+        const lp = c.createBiquadFilter(); lp.type = "lowpass";
+        lp.frequency.value = 420; lp.Q.value = 0.6;
+        bus.connect(lp); lp.connect(master);
+        const oscs = [];
+        [98, 98.6, 147, 196.4].forEach((f, i) => {
+          const o = c.createOscillator(); o.type = i < 2 ? "sine" : "triangle";
+          o.frequency.value = f;
+          const g = c.createGain(); g.gain.value = [0.55,0.42,0.16,0.08][i];
+          o.connect(g); g.connect(bus); o.start(); oscs.push(o);
+        });
+        const lfo = c.createOscillator(); lfo.type = "sine"; lfo.frequency.value = 0.075;
+        const lg = c.createGain(); lg.gain.value = 160;
+        lfo.connect(lg); lg.connect(lp.frequency); lfo.start();
+        amb = { bus, lp, oscs, lfo };
+      }
+      if (on){ amb.bus.gain.setTargetAtTime(0.12, c.currentTime, 0.5); lastEnergy = -1; }
+      else amb.bus.gain.setTargetAtTime(0.0001, c.currentTime, 0.3);
+    },
+    // 粒子平均速度（0–1）→ 氛围音量与低通截止，缓慢起伏、节流避免频繁写参数
+    energy(v){
+      if (!ambience || !amb || !ac || !enabled) return;
+      const e = clamp(v, 0, 1);
+      if (Math.abs(e - lastEnergy) < 0.04) return;
+      lastEnergy = e;
+      amb.bus.gain.setTargetAtTime(0.07 + 0.17*e, ac.currentTime, 0.25);
+      amb.lp.frequency.setTargetAtTime(320 + 900*e, ac.currentTime, 0.3);
+    },
+    wave(){                                   // 点击 / 切形态的冲击波
+      tone({ f0:190, f1:48, dur:0.55, rel:0.60, type:"sine",     gain:0.20 });
+      noise({ f0:1100, f1:140, dur:0.42, gain:0.09, q:0.8 });
+      tone({ f0:520, f1:260, dur:0.28, rel:0.30, type:"triangle", gain:0.05 });
+    },
+    form(i){                                   // 形态：五声音阶双音拨弦
+      const n = PENTA[i % PENTA.length];
+      tone({ f0:hz(n+12), dur:0.24, rel:0.30, type:"triangle", gain:0.10, delay:0.06 });
+      tone({ f0:hz(n+19), dur:0.30, rel:0.38, type:"sine",     gain:0.06, delay:0.13 });
+    },
+    palette(i){                                // 配色：三音柔和 pad
+      const root = [0,5,10][i%3];
+      [0,7,12].forEach((n,j)=>tone({ f0:hz(root+n-12), dur:0.9, rel:1.1,
+        type:"sine", gain:0.05, attack:0.08, delay:j*0.055 }));
+    },
+    shape(i){                                  // 形状：短木击
+      tone({ f0:660+((i*37)%220), f1:300, dur:0.09, rel:0.10, type:"triangle", gain:0.08 });
+      noise({ f0:2400, f1:900, dur:0.06, gain:0.045, q:2 });
+    },
+    grab(){ tone({ f0:120, f1:88, dur:0.16, rel:0.18, type:"sine", gain:0.08 }); },
+    reset(){ [0,4,7,12].forEach((n,j)=>tone({ f0:hz(n+12), dur:0.16, rel:0.20,
+      type:"triangle", gain:0.08, delay:j*0.075 })); },
+    pause(on){ tone({ f0:on?440:560, f1:on?330:660, dur:0.12, rel:0.14, type:"sine", gain:0.07 }); },
+    save(){
+      tone({ f0:880,  dur:0.18, rel:0.22, type:"sine", gain:0.08 });
+      tone({ f0:1320, dur:0.25, rel:0.30, type:"sine", gain:0.05, delay:0.09 });
+    },
+    tick(){ tone({ f0:900, dur:0.035, rel:0.05, type:"sine", gain:0.03 }); },
+    power(){                                   // 首次手势解锁提示音
+      tone({ f0:392, dur:0.20, rel:0.25, type:"sine", gain:0.06 });
+      tone({ f0:588, dur:0.25, rel:0.32, type:"sine", gain:0.045, delay:0.10 });
+    }
+  };
+  return api;
+})();
+
+/* --------------------------------- 13. 交互 --------------------------------- */
+const el = {
+  fps:document.getElementById("fps"),       count:document.getElementById("count"),
+  palName:document.getElementById("palName"), seedVal:document.getElementById("seedVal"),
+  formName:document.getElementById("formName"), shapeName:document.getElementById("shapeName"),
+  slider:document.getElementById("slider"),   sliderVal:document.getElementById("sliderVal"),
+  force:document.getElementById("forceSlider"), forceVal:document.getElementById("forceVal"),
+  flow:document.getElementById("flowSlider"), flowVal:document.getElementById("flowVal"),
+  damp:document.getElementById("dampSlider"), dampVal:document.getElementById("dampVal"),
+  inertia:document.getElementById("inertiaSlider"), inertiaVal:document.getElementById("inertiaVal"),
+  size:document.getElementById("sizeSlider"), sizeVal:document.getElementById("sizeVal"),
+  clarity:document.getElementById("claritySlider"), clarityVal:document.getElementById("clarityVal"),
+  vol:document.getElementById("volSlider"), volVal:document.getElementById("volVal"),
+  sndBtn:document.getElementById("sndBtn"), ambBtn:document.getElementById("ambBtn"),
+  state:document.getElementById("state"),   toast:document.getElementById("toast"),
+  help:document.getElementById("help"),
+  formPrev:document.getElementById("formPrev"), formNext:document.getElementById("formNext"),
+  shapePrev:document.getElementById("shapePrev"), shapeNext:document.getElementById("shapeNext"),
+  react:document.getElementById("reactSlider"), reactVal:document.getElementById("reactVal"),
+  trail:document.getElementById("trailSlider"), trailVal:document.getElementById("trailVal"),
+  mvol:document.getElementById("mvolSlider"),  mvolVal:document.getElementById("mvolVal"),
+  followBtn:document.getElementById("followBtn"),
+  formList:document.getElementById("formList"), shapeList:document.getElementById("shapeList"),
+  eq:document.getElementById("eq"), musicFile:document.getElementById("musicFile"),
+  musicOpen:document.getElementById("musicOpen"), musicPlay:document.getElementById("musicPlay"),
+  musicDel:document.getElementById("musicDel"), musicName:document.getElementById("musicName"),
+  musicTime:document.getElementById("musicTime"), musicBpm:document.getElementById("musicBpm"),
+  musicProg:document.getElementById("musicProg"), musicBar:document.getElementById("musicBar")
+};
+/* ------------------------ 13b. 音乐引擎 / FFT / 节拍 ------------------------ */
+/* 本地文件 → blob: URL → <audio> → createMediaElementSource → AnalyserNode → 输出。
+   文件只存在于浏览器内存，不上传、不联网；与合成音效共用同一个 AudioContext。
+   频段：低频 30–160Hz（鼓/贝斯）、中频 160–2000Hz、高频 2–9kHz；
+   鼓点判定 = 低频瞬时能量 > 慢速基线 ×1.3 且超过冷却时间，BPM 由节拍间隔中位数估算。 */
+const Music = (() => {
+  const EQW = 200, EQH = 26, N = CFG.EQ_BANDS;
+  const eqCtx = el.eq.getContext("2d");
+  const viz = { bass:0, mid:0, treble:0, level:0, beat:0 };  // 供物理 / 渲染读取
+  const spectrum = new Float32Array(N);
+  const beatGaps = [];
+  let ac = null, analyser = null, srcNode = null, outGain = null;
+  let audio = null, url = null, freq = null, name = "";
+  let playing = false, bassAvg = 0.08, beatPulse = 0, lastBeatTs = -1e9;
+  let lastEqTs = 0, lastUiTs = 0, bpm = 0;
+  let silentMs = 0, warned = false;          // 播放中取不到频谱数据的容错提示
+
+  const fmt = s => {
+    s = Math.max(0, Math.floor(s || 0));
+    return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0");
+  };
+  const isAudio = f =>
+    (f.type && f.type.indexOf("audio") === 0) ||
+    /\.(mp3|wav|wave|ogg|oga|m4a|aac|flac|opus|webm|wma|aiff?)$/i.test(f.name || "");
+
+  // 取 [lo,hi] Hz 对应 FFT 频点的平均能量（0–1）
+  function bandAvg(lo, hi){
+    const per = ac.sampleRate / CFG.FFT_SIZE;
+    let a = Math.max(1, Math.floor(lo/per));
+    let b = Math.min(freq.length-1, Math.ceil(hi/per));
+    if (b < a) b = a;
+    let s = 0;
+    for (let i = a; i <= b; i++) s += freq[i];
+    return s/(b-a+1)/255;
+  }
+  function drawEQ(){
+    if (!eqCtx) return;
+    eqCtx.clearRect(0, 0, EQW, EQH);
+    const w = EQW/N;
+    for (let i = 0; i < N; i++){
+      const v = clamp(spectrum[i], 0, 1);
+      const h = Math.max(1, v*v*EQH*1.08);       // 平方映射：弱信号含蓄，强信号突出
+      eqCtx.fillStyle = rgba(lerp3(curCool, curWarm, i/(N-1)), 0.9);
+      eqCtx.fillRect(i*w, EQH-h, Math.max(1,w-2), h);
+    }
+  }
+  function updateUI(){
+    el.musicPlay.textContent = playing ? "❚❚ 暂停" : "▶ 播放";
+    el.musicPlay.classList.toggle("off", !playing);
+    el.musicBpm.textContent = bpm ? bpm + " BPM" : "--";
+    const cur = audio ? (audio.currentTime || 0) : 0;
+    const dur = audio && isFinite(audio.duration) ? audio.duration : 0;
+    el.musicTime.textContent = fmt(cur) + " / " + fmt(dur);
+    el.musicBar.style.width = (dur > 0 ? clamp(cur/dur*100, 0, 100) : 0).toFixed(1) + "%";
+  }
+  function decay(dt){
+    const d = Math.exp(-dt*6);
+    beatPulse *= d;
+    for (const key in viz) viz[key] *= d;
+    for (let i = 0; i < N; i++) spectrum[i] *= d;
+  }
+
+  // 每帧采样：返回本帧是否检测到鼓点
+  function sample(dt, ts){
+    const active = !!analyser && !!freq && playing && !!audio && !audio.paused;
+    let hit = false;
+    if (!active) decay(dt);
+    else {
+      analyser.getByteFrequencyData(freq);
+      const bass = bandAvg(30,160), mid = bandAvg(160,2000),
+            tre = bandAvg(2000,9000), lvl = bandAvg(30,9000);
+      const k = 1 - Math.exp(-dt*18);            // 视觉平滑，避免闪烁
+      viz.bass += (bass-viz.bass)*k;
+      viz.mid += (mid-viz.mid)*k;
+      viz.treble += (tre-viz.treble)*k;
+      viz.level += (lvl-viz.level)*k;
+      // 极少数浏览器允许播放但把媒体源静音（跨域/权限）：明确告知而非悄悄无反应
+      if (lvl < 0.004 && bass < 0.004 && tre < 0.004){
+        silentMs += dt*1000;
+        if (silentMs > 2200 && !warned){
+          warned = true;
+          toast("浏览器未开放频谱数据 · 音乐仍正常播放，节奏联动不可用");
+        }
+      } else silentMs = 0;
+      bassAvg += (bass-bassAvg)*(1 - Math.exp(-dt*1.6));   // 约 0.6s 慢基线
+      if (bass > Math.max(0.09, bassAvg*1.30) && ts - lastBeatTs > CFG.BEAT_GAP_MS){
+        if (lastBeatTs > 0){
+          const gap = (ts - lastBeatTs)/1000;
+          if (gap >= 0.25 && gap <= 1.2){
+            beatGaps.push(gap); if (beatGaps.length > 12) beatGaps.shift();
+            const sorted = beatGaps.slice().sort((x,y)=>x-y);
+            let b = 60/sorted[sorted.length>>1];
+            while (b < 70) b *= 2;
+            while (b > 190) b /= 2;
+            bpm = Math.round(b);
+          }
+        }
+        lastBeatTs = ts; beatPulse = 1; hit = true;
+      }
+      beatPulse *= Math.exp(-dt*5.5);            // 约 0.18s 半衰的脉冲
+      for (let i = 0; i < N; i++){               // 24 段对数频谱（30Hz–12kHz）
+        const v = bandAvg(30*Math.pow(400, i/N), 30*Math.pow(400, (i+1)/N));
+        spectrum[i] += (v - spectrum[i])*0.45;
+      }
+    }
+    viz.beat = beatPulse;
+    if (ts - lastEqTs > 50){ lastEqTs = ts; drawEQ(); }
+    if (ts - lastUiTs > 120){ lastUiTs = ts; updateUI(); }
+    return hit;
+  }
+
+  // c=null 表示无 Web Audio：仍可播放，但没有频谱驱动
+  function createAudio(file, c){
+    url = URL.createObjectURL(file);
+    audio = new Audio();
+    audio.src = url;
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.volume = c ? 1 : musicVol;
+    if (audio.addEventListener)
+      audio.addEventListener("error", ()=>toast("音频解码失败或格式不支持"));
+    if (c){
+      analyser = c.createAnalyser();
+      analyser.fftSize = CFG.FFT_SIZE;
+      analyser.smoothingTimeConstant = 0.78;
+      srcNode = c.createMediaElementSource(audio);
+      outGain = c.createGain(); outGain.gain.value = musicVol;
+      srcNode.connect(analyser); analyser.connect(outGain); outGain.connect(c.destination);
+      freq = new Uint8Array(analyser.frequencyBinCount);
+    }
+  }
+  function release(){
+    if (audio) { try { audio.pause(); } catch(e){} }   // 不清 src：避免触发 error 事件误报
+    if (srcNode)  { try { srcNode.disconnect(); }  catch(e){} }
+    if (analyser) { try { analyser.disconnect(); } catch(e){} }
+    if (outGain)  { try { outGain.disconnect(); }  catch(e){} }
+    if (url)      { try { URL.revokeObjectURL(url); } catch(e){} }
+    audio = null; srcNode = null; analyser = null; outGain = null; url = null; freq = null;
+    playing = false; beatPulse = 0; bassAvg = 0.08; lastBeatTs = -1e9;
+    silentMs = 0; warned = false;
+    beatGaps.length = 0; bpm = 0;
+    for (const key in viz) viz[key] = 0;
+    for (let i = 0; i < N; i++) spectrum[i] = 0;
+  }
+  function play(){
+    if (!audio){ toast("请先上传音乐（U 或拖入文件）"); return; }
+    if (ac && ac.state === "suspended"){
+      try { const p = ac.resume(); if (p && p.catch) p.catch(()=>{}); } catch(e){}
+    }
+    try {
+      const p = audio.play();
+      if (p && p.catch) p.catch(()=>{
+        playing = false; updateUI(); toast("点「▶ 播放」开始（浏览器需一次手势）");
+      });
+    } catch(e){}
+    playing = true; lastBeatTs = -1e9; bassAvg = 0.08;
+    updateUI();
+  }
+  function load(file){
+    if (!file) return;
+    if (!isAudio(file)){ toast("请选择音频文件（mp3 / wav / m4a / ogg 等）"); return; }
+    release();
+    name = (file.name || "本地音频").replace(/\.[^.]+$/, "");
+    el.musicName.textContent = name.length > 22 ? name.slice(0,21) + "…" : name;
+    el.musicName.title = file.name || name;
+    const c = Sound.context();                 // force：V 静音时音乐仍可用
+    ac = c;
+    if (c){
+      try { createAudio(file, c); }
+      catch(e){                                // 少数浏览器禁止对 media element 建源
+        release();
+        createAudio(file, null);
+        toast("频谱分析不可用 · 仅播放音乐");
+      }
+    } else createAudio(file, null);
+    if (ac && ac.state === "suspended"){ try { ac.resume(); } catch(e){} }
+    play();
+    toast("音乐 · " + name + (analyser ? " · 节奏联动已开启" : " · 仅播放"));
+  }
+  function toggle(){
+    if (!audio){ open(); return; }
+    if (playing){ try { audio.pause(); } catch(e){} playing = false; Sound.tick(); }
+    else play();
+    updateUI();
+  }
+  function remove(){
+    if (!audio && !url){ toast("尚未加载音乐"); return; }
+    release();
+    el.musicName.textContent = "未加载 · 可拖入音频文件";
+    el.musicName.title = "";
+    updateUI(); drawEQ();
+    toast("已移除音乐");
+  }
+  function open(){ Sound.context(); el.musicFile.click(); }   // 借手势提前解锁音频
+  function seek(frac){
+    if (!audio || !isFinite(audio.duration) || audio.duration <= 0) return;
+    try { audio.currentTime = clamp(frac, 0, 1)*audio.duration; } catch(e){}
+    lastUiTs = 0;
+  }
+  return {
+    viz, spectrum, sample, load, toggle, remove, open, play, seek,
+    setVolume(v){
+      musicVol = v;
+      if (outGain && ac) outGain.gain.setTargetAtTime(v, ac.currentTime, 0.05);
+      if (audio && !outGain) audio.volume = v;
+    },
+    get info(){
+      return { playing, name, bpm, ready:!!analyser, hasAudio:!!audio,
+               duration: audio && isFinite(audio.duration) ? audio.duration : 0,
+               current: audio ? (audio.currentTime || 0) : 0 };
+    }
+  };
+})();
+
+let toastTimer = 0;
+function toast(msg){
+  el.toast.textContent = msg; el.toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.toast.classList.remove("show"), 1400);
+}
+function syncSliderUI(){
+  const set = (input, out, txt) => {
+    const pct = (+input.value - +input.min)/(+input.max - +input.min)*100;
+    input.style.setProperty("--fill", pct.toFixed(1)+"%");
+    if (out) out.textContent = txt;
+  };
+  set(el.slider, el.sliderVal, String(desired));
+  set(el.force,  el.forceVal,  forceK.toFixed(2));
+  set(el.flow,   el.flowVal,   flowSpeed.toFixed(2));
+  set(el.damp,   el.dampVal,   dampK.toFixed(2));
+  set(el.inertia,el.inertiaVal,inertiaK.toFixed(2));
+  set(el.size,   el.sizeVal,   textVarK.toFixed(2));
+  set(el.clarity,el.clarityVal,clarityK.toFixed(2));
+  set(el.vol,    el.volVal,    Sound.state.volume.toFixed(2));
+  set(el.react,  el.reactVal,  reactK.toFixed(2));
+  set(el.trail,  el.trailVal,  trailK.toFixed(2));
+  set(el.mvol,   el.mvolVal,   musicVol.toFixed(2));
+}
+function advancePalette(dt){
+  if (palT >= 1) return false;
+  palT = Math.min(1, palT + dt/CFG.PAL_DUR);
+  const e = palT*palT*(3-2*palT);
+  curCool=lerp3(fromCool,toCool,e); curWarm=lerp3(fromWarm,toWarm,e); curBg=lerp3(fromBg,toBg,e);
+  return true;
+}
+function nextPalette(){
+  palIndex = (palIndex+1)%PALETTES.length;
+  const p = PALETTES[palIndex];
+  fromCool=curCool.slice(); fromWarm=curWarm.slice(); fromBg=curBg.slice();
+  toCool=p.cool.slice(); toWarm=p.warm.slice(); toBg=p.bg.slice();
+  palT = 0; el.palName.textContent = p.name;
+  Sound.palette(palIndex);
+  toast("配色 · " + p.name + "  (" + (palIndex+1) + "/3)");
+}
+function setFormation(i, quiet){
+  formation = ((i % FORMATIONS.length) + FORMATIONS.length) % FORMATIONS.length;
+  const F = FORMATIONS[formation];
+  el.formName.textContent = F.name;
+  el.formName.title = F.key;
+  if (!quiet){
+    spawnWave(W*0.5+cxOff, H*0.5+cyOff);      // 从当前形态中心发出
+    Sound.form(formation);
+    const fib = F.key.indexOf("fib") === 0 || F.key === "phyllotaxis";
+    toast("形态 · " + F.name + (fib ? " · 1 1 2 3 5 8 13 21" : ""));
+  }
+}
+function setShape(i, quiet){
+  shapeMode = ((i % (MIX+1)) + (MIX+1)) % (MIX+1);
+  el.shapeName.textContent = shapeLabel(shapeMode);
+  if (!quiet){ Sound.shape(shapeMode); toast("形状 · " + shapeLabel(shapeMode)); }
+}
+function reset(){
+  makeParticles();                            // 同 seed → 完全相同的初始状态
+  simTime=0; acc=0; waves.length=0; mouse.boost=0; active=desired;
+  cxOff=0; cyOff=0; vxOff=0; vyOff=0; followPaused=false;
+  lowMs=highMs=0; render(true);
+  Sound.reset();
+  toast("已重置 · seed " + seedRaw);
+}
+function toggleFollow(){
+  followMouse = !followMouse;
+  el.followBtn.textContent = "跟随形态 · " + (followMouse ? "开" : "关");
+  el.followBtn.classList.toggle("off", !followMouse);
+  Sound.tick();
+  toast(followMouse ? "形态跟随鼠标 · 开" : "形态锁定中心 · 鼠标仅弱扰动");
+}
+function togglePause(){ paused = !paused; acc = 0; Sound.pause(paused); toast(paused ? "已暂停 · P 继续" : "继续运行"); }
+function toggleHelp(){ helpOn = !helpOn; el.help.classList.toggle("show", helpOn); Sound.tick(); }
+function toggleTour(){
+  tour = !tour; tourAt = performance.now();
+  Sound.tick();
+  toast(tour ? "自动巡演 · 开" : "自动巡演 · 关");
+}
+// 音效 / 氛围开关（V / B 与面板按钮共用）
+function toggleSound(){
+  const on = !Sound.state.enabled;
+  Sound.setEnabled(on);
+  el.sndBtn.textContent = "音效 · " + (on ? "开" : "关");
+  el.sndBtn.classList.toggle("off", !on);
+  if (on && !audioUnlocked) unlockAudio();
+  toast(on ? "音效 · 开" : "音效 · 关");
+}
+function toggleAmbience(){
+  const on = !Sound.state.ambience;
+  if (!audioUnlocked) unlockAudio();
+  Sound.setAmbience(on);
+  el.ambBtn.textContent = "氛围 · " + (on ? "开" : "关");
+  el.ambBtn.classList.toggle("off", !on);
+  toast(on ? "氛围底噪 · 开（随粒子速度起伏）" : "氛围底噪 · 关");
+}
+// quiet=true 不播音效（鼓点自动波），strength 缩放冲量（默认 1）
+function spawnWave(x,y,quiet,strength){
+  waves.push({ x, y, r:8, life:CFG.WAVE_LIFE, maxLife:CFG.WAVE_LIFE,
+               band:CFG.WAVE_BAND, imp: strength === undefined ? 1 : strength });
+  if (waves.length > 8) waves.shift();
+  if (!quiet) Sound.wave();
+}
+function savePNG(){
+  const p = PALETTES[palIndex], f = FORMATIONS[formation];
+  const sh = shapeMode === MIX ? "mix" : SHAPES[shapeMode].key;
+  const stamp = new Date().toISOString().replace(/[:.]/g,"-").slice(0,19);
+  const name = "lightfield_" + f.key + "_" + sh + "_" + p.key
+             + "_seed" + seedRaw.replace(/[^\w-]/g,"") + "_" + stamp + ".png";
+  const fire = (href, revoke) => {
+    const a = document.createElement("a");
+    a.href=href; a.download=name;
+    document.body.appendChild(a); a.click(); a.remove();
+    if (revoke) setTimeout(()=>URL.revokeObjectURL(href), 1500);
+  };
+  if (canvas.toBlob){
+    canvas.toBlob(blob=>{
+      if (blob){ fire(URL.createObjectURL(blob), true); Sound.save(); toast("已保存 PNG"); }
+      else toast("保存失败");
+    }, "image/png");
+  } else {
+    try { fire(canvas.toDataURL("image/png"), false); Sound.save(); toast("已保存 PNG"); }
+    catch (e) { toast("保存失败"); }
+  }
+}
+
+// 浏览器自动播放策略：首次真实手势才创建 / 恢复 AudioContext 并响一声提示音
+function unlockAudio(){
+  if (audioUnlocked || !Sound.state.enabled) return;
+  if (Sound.unlock()){ audioUnlocked = true; Sound.power(); }
+}
+
+// 指针：鼠标与触屏统一
+function inUI(e){ return !!(e.target && e.target.closest && e.target.closest(".ui")); }
+window.addEventListener("pointermove", e => {
+  const dx=e.clientX-mouse.x, dy=e.clientY-mouse.y;
+  if (mouse.has) mouse.boost=Math.min(1.6, mouse.boost+Math.sqrt(dx*dx+dy*dy)/260);
+  mouse.x=e.clientX; mouse.y=e.clientY; mouse.inside=true; mouse.has=true;
+  followPaused = false;                     // 再次移动鼠标 → 恢复跟随
+  if (mouse.down && Math.hypot(e.clientX-pressX, e.clientY-pressY) > 18) pressDragged = true;
+}, { passive:true });
+window.addEventListener("pointerdown", e => {
+  unlockAudio();                            // 面板点击也算手势，先解锁音频
+  if (inUI(e)) return;
+  mouse.x=e.clientX; mouse.y=e.clientY; mouse.inside=true; mouse.has=true; mouse.down=true;
+  pressT=performance.now(); pressX=e.clientX; pressY=e.clientY;
+  Sound.grab();
+}, { passive:true });
+window.addEventListener("pointerup", e => {
+  const held = performance.now() - pressT;
+  // 短按判定为点击 → 一次冲击波（不触发回中）
+  if (mouse.down && held < 320 &&
+      Math.hypot(e.clientX-pressX, e.clientY-pressY) < 14) spawnWave(e.clientX, e.clientY);
+  // 按住片刻或拖拽后松手：保留中心速度，进入惯性滑行 + 缓慢回中
+  if (mouse.down && (held > 200 || pressDragged)) followPaused = true;
+  mouse.down=false; pressDragged=false;
+  if (e.pointerType === "touch") mouse.inside=false;
+}, { passive:true });
+window.addEventListener("pointercancel", ()=>{ mouse.down=false; });
+window.addEventListener("pointerleave", ()=>{ mouse.inside=false; mouse.down=false; });
+window.addEventListener("pointerout", e => {
+  if (!e.relatedTarget){ mouse.inside=false; mouse.down=false; }
+});
+window.addEventListener("blur", ()=>{ mouse.inside=false; mouse.down=false; });
+
+// 键盘
+window.addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  unlockAudio();                            // 任意按键都算手势
+  if (e.code === "Space" || k === " "){ e.preventDefault(); if (!e.repeat) nextPalette(); }
+  else if (k === "f"){ if (!e.repeat) setFormation(formation + (e.shiftKey ? -1 : 1)); }
+  else if (k === "[" || k === "-"){ if (!e.repeat) setFormation(formation-1); }
+  else if (k === "]" || k === "="){ if (!e.repeat) setFormation(formation+1); }
+  else if (k === "g"){ if (!e.repeat) setShape(shapeMode+1); }
+  else if (k === "l"){ if (!e.repeat){                  // 节奏流光开关
+    trailK = trailK > 0 ? 0 : 1.2;
+    el.trail.value = String(trailK); syncSliderUI();
+    toast("节奏流光 · " + (trailK > 0 ? "开 "+trailK.toFixed(2) : "关"));
+  }}
+  else if (k === "q"){ if (!e.repeat){                  // 清晰度：0 / 1.00 / 1.50 三档
+    const steps = [0, 1, 1.5];
+    const n = steps.findIndex(v => Math.abs(clarityK - v) < 0.01);
+    clarityK = steps[(n+1+steps.length) % steps.length];
+    el.clarity.value = String(clarityK); syncSliderUI();
+    if (paused) render(true);
+    toast("清晰度 · " + clarityK.toFixed(2) + (clarityK === 0 ? " · 纯光场" : " · 细节可辨"));
+  }}
+  else if (k === "a"){ if (!e.repeat) toggleTour(); }
+  else if (k === "m"){ if (!e.repeat) toggleFollow(); }
+  else if (k === "v"){ if (!e.repeat) toggleSound(); }
+  else if (k === "b"){ if (!e.repeat) toggleAmbience(); }
+  else if (k === "u"){ if (!e.repeat) Music.open(); }
+  else if (k === "n"){ if (!e.repeat) Music.toggle(); }
+  else if (k === "d" && !e.shiftKey){ if (!e.repeat) setFormation(FORMATIONS.findIndex(f=>f.key==="dna")); }
+  else if (k === "y"){ if (!e.repeat) setFormation(FORMATIONS.findIndex(f=>f.key==="galaxy")); }
+  else if (k === "h"){ if (!e.repeat) toggleHelp(); }
+  else if (k === "r"){ if (!e.repeat) reset(); }
+  else if (k === "p"){ if (!e.repeat) togglePause(); }
+  else if (k === "s"){ if (!e.repeat) savePNG(); }
+  else if (k >= "0" && k <= "9" && !e.repeat){
+    const base = k === "0" ? 10 : +k;
+    setFormation(e.shiftKey ? base+10 : base);   // ⇧+数字 直选 11–20 号形态
+  }
+});
+// 面板控件
+el.formPrev.addEventListener("click",  ()=>setFormation(formation-1));
+el.formNext.addEventListener("click",  ()=>setFormation(formation+1));
+el.shapePrev.addEventListener("click", ()=>setShape(shapeMode-1));
+el.shapeNext.addEventListener("click", ()=>setShape(shapeMode+1));
+el.followBtn.addEventListener("click", toggleFollow);
+el.sndBtn.addEventListener("click", toggleSound);
+el.ambBtn.addEventListener("click", toggleAmbience);
+el.slider.addEventListener("input", ()=>{
+  desired = +el.slider.value; active = desired;
+  lowMs=highMs=0; frameEMA=dtMin; syncSliderUI();
+  if (paused) render(true);
+});
+el.force.addEventListener("input", ()=>{ forceK = +el.force.value; syncSliderUI(); });
+el.flow.addEventListener("input",  ()=>{ flowSpeed = +el.flow.value; syncSliderUI(); });
+el.damp.addEventListener("input",  ()=>{ dampK = +el.damp.value; syncSliderUI(); });
+el.inertia.addEventListener("input",()=>{ inertiaK = +el.inertia.value; syncSliderUI(); });
+el.size.addEventListener("input",    ()=>{ textVarK = +el.size.value; syncSliderUI(); });
+el.clarity.addEventListener("input", ()=>{
+  clarityK = +el.clarity.value; syncSliderUI();        // 0 ↔ >0 时 syncAssets 自动重建暗底精灵
+  if (paused) render(true);
+});
+el.vol.addEventListener("input",     ()=>{ Sound.setVolume(+el.vol.value); syncSliderUI(); });
+el.react.addEventListener("input",   ()=>{ reactK = +el.react.value; syncSliderUI(); });
+el.trail.addEventListener("input",   ()=>{ trailK = +el.trail.value; syncSliderUI(); });
+el.mvol.addEventListener("input",   ()=>{ Music.setVolume(+el.mvol.value); syncSliderUI(); });
+el.musicOpen.addEventListener("click", Music.open);
+el.musicPlay.addEventListener("click", Music.toggle);
+el.musicDel.addEventListener("click", Music.remove);
+el.musicFile.addEventListener("change", e => {
+  const f = e.target.files && e.target.files[0];
+  if (f) Music.load(f);
+  e.target.value = "";                       // 允许重复选择同一文件
+});
+el.musicProg.addEventListener("click", e => {
+  const r = el.musicProg.getBoundingClientRect();
+  if (r && r.width) Music.seek((e.clientX - r.left)/r.width);
+});
+// 把本地音频文件直接拖进窗口即可加载
+window.addEventListener("dragover", e => { if (e.dataTransfer) e.preventDefault(); }, { passive:false });
+window.addEventListener("drop", e => {
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f){ e.preventDefault(); Music.load(f); }
+}, { passive:false });
+window.addEventListener("resize", resize);
+
+/* ---------------------- 14. 主循环 / FPS / 自适应降载 ---------------------- */
+function monitor(dtMs){
+  frames++;
+  frameEMA = frameEMA*0.9 + dtMs*0.1;
+  if (dtMs > 4) dtMin = clamp(Math.min(dtMs, dtMin*1.0015), 6, 60);
+  if (frames < 75) return;                     // 跳过启动预热抖动
+  const slow = Math.max(19.5, dtMin*1.30);     // 阈值随刷新率自适应
+  const good = Math.min(17.0, dtMin*1.12);
+  if (frameEMA > slow) lowMs += dtMs;
+  else lowMs = Math.max(0, lowMs - dtMs*0.6);
+  if (lowMs > 850){                            // 持续掉帧 → 减 15%
+    if (active > CFG.MIN_AUTO) active = Math.max(CFG.MIN_AUTO, Math.floor(active*0.85));
+    lowMs=0; highMs=0; frameEMA=dtMin;
+  }
+  if (frameEMA < good) highMs += dtMs; else highMs = 0;
+  if (highMs > 2600 && active < desired){      // 长期流畅 → 缓慢恢复
+    active = Math.min(desired, active+40); highMs=0;
+  }
+}
+function hud(ts){
+  if (ts - lastHud < 220) return;
+  lastHud = ts;
+  const f = 1000/frameEMA;
+  el.fps.textContent = paused ? "--" : String(Math.min(999, Math.round(f)));
+  el.fps.style.color = paused ? "" : (f>=55 ? "#7ee0a8" : f>=40 ? "#ffcf70" : "#ff7b7b");
+  el.count.textContent = active < desired ? active+" / "+desired : String(active);
+  const settled = Math.abs(cxOff)+Math.abs(cyOff) < 8 && Math.abs(vxOff)+Math.abs(vyOff) < 20;
+  const tag = followMouse ? (!followPaused ? "跟随" : (settled ? "停驻" : "回中")) : "锁定";
+  if (paused){ el.state.textContent="⏸ 已暂停 · P 继续"; el.state.className="on"; }
+  else if (tour){ el.state.textContent="▶ 巡演中 · " + FORMATIONS[formation].name + " · " + tag; el.state.className="on"; }
+  else if (active < desired){ el.state.textContent="⚡ 自动降载 · "+active+"/"+desired; el.state.className="on"; }
+  else { el.state.textContent="● 运行中 · " + tag
+           + (detailOn() ? " · 清晰 "+lastDrawN : "")
+           + (trailK > 0 && reactK > 0 &&
+              Music.viz.level + Music.viz.beat > 0.002 ? " · 流光" : ""); el.state.className=""; }
+}
+function frame(ts){
+  requestAnimationFrame(frame);
+  if (lastTs === 0){ lastTs = ts; }
+  let dtMs = ts - lastTs; lastTs = ts;
+  if (!(dtMs > 0)) dtMs = 16.7;
+  if (dtMs > 100) dtMs = 100;                 // 切回标签页时丢弃超长间隔
+  const dt = dtMs/1000;
+
+  // 自动巡演：每 TOUR_MS 切换一个形态（跳过自由流场）
+  if (tour && !paused && ts - tourAt > CFG.TOUR_MS){
+    tourAt = ts;
+    setFormation(formation >= FORMATIONS.length-1 ? 1 : formation+1, true);
+    Sound.tick();
+  }
+
+  const trans = advancePalette(dt);
+  const changed = syncAssets(ts, false);
+  const beatHit = Music.sample(dt, ts);        // 频谱 / 节拍 / 频谱条（暂停时仍刷新）
+  if (beatHit && reactK > 0 && !paused && ts - autoWaveTs > CFG.AUTO_WAVE_MS){
+    autoWaveTs = ts;
+    spawnWave(W*0.5+cxOff, H*0.5+cyOff, true, 0.55);   // 鼓点 → 静音轻量冲击波
+  }
+  if (!paused){
+    monitor(dtMs);
+    acc += dt;
+    let steps = 0;                             // 固定步长 + 步数上限，避免死亡螺旋
+    while (acc >= CFG.STEP && steps < 4){ simulate(CFG.STEP); acc -= CFG.STEP; steps++; }
+    if (steps === 4) acc = 0;
+    // 鼓点瞬间减弱背景重绘 alpha → 拖尾变长、光迹更连贯
+    fadeAlpha = clamp(clamp(1-Math.pow(1-CFG.TRAIL, dtMs/16.667), 0.02, 0.55)
+                      * (1 - 0.45*Music.viz.beat*reactK), 0.02, 0.55);
+    // 清晰模式缩短拖尾：细节形状移动时不再被残影糊成一团
+    if (detailOn()) fadeAlpha = clamp(fadeAlpha*(1+1.9*clarityK), 0.02, 0.92);
+    // 节奏流光：低频 / 鼓点让背景重绘变淡 → 光迹残留更久，安静段落自动收回
+    const ta = reactK*trailK;
+    fadeAlpha = Math.max(0.012, fadeAlpha*(1 - clamp(
+      0.55*Music.viz.bass*ta + 0.75*Music.viz.beat*ta, 0, 0.86)));
+    render(false);
+  } else if (trans || changed){
+    render(true);                             // 暂停时换色/换形状仍可见且不过曝
+  }
+  // 氛围音随粒子平均速度缓慢起伏（250ms 抽样一次，最多 64 个样本）
+  if (Sound.state.ambience && ts - lastEnergyTs > 250){
+    lastEnergyTs = ts;
+    const stride = Math.max(1, Math.floor(active/64));
+    let sum = 0, n = 0;
+    for (let i = 0; i < active; i += stride){ sum += parts[i].sp; n++; }
+    Sound.energy(n ? (sum/n)/CFG.COLOR_SPEED : 0);
+  }
+  hud(ts);
+}
+
+/* --------------------------------- 15. 启动 --------------------------------- */
+initColors();
+makeParticles();
+resize();                                     // 内部完成首帧不透明绘制
+el.palName.textContent = PALETTES[0].name;
+el.seedVal.textContent = seedRaw.length > 12 ? seedRaw.slice(0,11)+"…" : seedRaw;
+el.seedVal.title = "seed = " + seedRaw;
+el.formName.textContent = FORMATIONS[0].name;
+el.shapeName.textContent = shapeLabel(shapeMode);
+el.formList.textContent = FORMATIONS.map((f,i)=>i+" "+f.name).join(" · ");
+el.shapeList.textContent = SHAPES.map((s,i)=>i+" "+s.name).join(" · ") + " · " + MIX + " 缤纷混合";
+el.sndBtn.textContent = "音效 · 开";
+el.ambBtn.textContent = "氛围 · 关";
+el.ambBtn.classList.add("off");
+Sound.setVolume(+el.vol.value);
+Music.setVolume(+el.mvol.value);
+reactK = +el.react.value;
+trailK = +el.trail.value;
+clarityK = +el.clarity.value;
+syncSliderUI();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
